@@ -1,0 +1,7 @@
+__pycache__/
+*.egg-info/
+.venv/
+out/
+native/target/
+nebulamapper/_rules.abi3.so
+nebulamapper/_rules.pyd

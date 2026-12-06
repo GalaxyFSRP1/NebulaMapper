@@ -1,0 +1,33 @@
+[project]
+name = "NebulaMapper"
+version = "1.5.3"
+description = "Beat Saber maps from any song"
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+requires-python = ">=3.10"
+dependencies = [
+    "gradio>=6.0",
+    "huggingface-hub>=0.25",
+    "librosa>=0.10",
+    "numpy>=1.26",
+    "pillow>=10.0",
+    "safetensors>=0.4",
+    "scipy>=1.10",
+    "soundfile>=0.12",
+    "torch>=2.4",
+    "yt-dlp>=2026.10.26",
+]
+
+[project.urls]
+Repository = "https://github.com/GalaxyFSRP1/NebulaMapper"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["nebulamapper", "nebulamapper.legacy", "nebulamapper.legacy12", "nebulamapper.legacy13", "nebulamapper.legacy14"]
+include-package-data = false
+
+[tool.setuptools.package-data]
+nebulamapper = ["assets/*.png", "_rules.abi3.so", "_rules.pyd"]
