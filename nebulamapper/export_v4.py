@@ -74,10 +74,17 @@ def gameplay(chart):
 
 def lighting(chart):
     result = {"version": "4.0.0", "eventBoxGroups": [],
+              "basicEventTypesWithKeywords": chart.get("basicEventTypesWithKeywords", {"d": []}),
               "useNormalEventsAsCompatibleEvents": chart["useNormalEventsAsCompatibleEvents"]}
     basic = Metadata(result, "basicEventsData")
     result["basicEvents"] = [{"b": e["b"], "i": basic.index(t=e["et"], i=e["i"], f=e["f"])}
                              for e in chart["basicBeatmapEvents"]]
+    boost = Metadata(result, "colorBoostEventsData")
+    result["colorBoostEvents"] = [{"b": e["b"], "i": boost.index(b=int(e["o"]))}
+                                  for e in chart.get("colorBoostBeatmapEvents", ())]
+    waypoints = Metadata(result, "waypointsData")
+    result["waypoints"] = [{"b": e["b"], "i": waypoints.index(x=e["x"], y=e["y"], d=e["d"])}
+                           for e in chart.get("waypoints", ())]
     filters = Metadata(result, "indexFilters")
     boxes = Metadata(result, "lightColorEventBoxes")
     events = Metadata(result, "lightColorEvents")
