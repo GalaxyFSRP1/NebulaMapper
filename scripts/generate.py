@@ -176,6 +176,8 @@ def parser():
                     help="of those, take the one whose notes land on the strongest hits in the music")
     ap.add_argument("--off-grid", type=float, default=0.0,
                     help="penalty on notes off the 1/16-beat grid (triplets) where the music doesn't hit (0: off; ~3)")
+    ap.add_argument("--timing-style", choices=("adaptive", "tight"), default="adaptive",
+                    help="tight timing snaps nearby rhythm-model hits to eighth-beat subdivisions")
     ap.add_argument("--copy", type=float, default=4.0,
                     help="logits toward the notes of an earlier part that sounds like this one, as human mappers repeat them (0: off)")
     ap.add_argument("--repeat", type=float, default=4.0,
@@ -269,6 +271,8 @@ def parser():
     ap.add_argument("--gls-profile", type=Path, default=os.environ.get("NEBULAMAPPER_GLS_PROFILE"),
                     help="optional trained motion profile (default: NEBULAMAPPER_GLS_PROFILE if set)")
     ap.add_argument("--light-pacing", choices=lights.PACES, default="calm", help="minimum spacing between lighting accents (v1.5)")
+    ap.add_argument("--gls-sync", choices=("attack", "bloom"), default="attack",
+                    help="peak on the accent or start the fade on the accent")
     ap.add_argument("--mapping-review", choices=["off", "report", "prefer-clean"], default="report",
                     help="write a mapping review, optionally using its checks to help rank map candidates (v1.5)")
     ap.add_argument("--light-response", choices=lights.RESPONSES, default="balanced",
@@ -570,8 +574,11 @@ def make_map(args, model=None, log=print, progress=None, player=None, lighter=No
     if not getattr(model, "controls", False) and (styles or args.mapper or args.nps):
         log("note: this model only takes a star rating; the other controls are ignored")
 
+    tight = args.timing_style == "tight" and not args.human_times
+    if tight and args.no_rhythm:
+        raise ValueError("Tight timing requires the rhythm model.")
     auto_rhythm = args.rhythm is None and (getattr(model, "pattern", False) or (args.model == hub.NEWEST and not args.ckpt))
-    rpath = hub.rhythm_model() if args.rhythm == "on" or (auto_rhythm and max(stars) >= rhythm.AUTO_STARS) \
+    rpath = hub.rhythm_model() if args.rhythm == "on" or (args.rhythm is None and tight) or (auto_rhythm and max(stars) >= rhythm.AUTO_STARS) \
         else args.rhythm
     rhythm_model = rhythm.loaded(rpath, args.device) if rpath and not args.no_rhythm and not args.human_times else None
     changes = list(zip(tempo.beats[1:], tempo.bpms[1:])) if tempo.has_changes else []
@@ -599,7 +606,7 @@ def make_map(args, model=None, log=print, progress=None, player=None, lighter=No
         if rhythm_model is None or args.human_times:
             return [None] * len(jobs)
         out = [None] * len(jobs)
-        use = [j for j, (ask, *_) in enumerate(jobs) if not auto_rhythm or ask >= rhythm.AUTO_STARS]
+        use = [j for j, (ask, *_) in enumerate(jobs) if tight or not auto_rhythm or ask >= rhythm.AUTO_STARS]
         style = max(styles, key=styles.get) if styles else None
         for c in range(0, len(use), RHYTHM_BATCH):
             part = use[c:c + RHYTHM_BATCH]
@@ -622,7 +629,11 @@ def make_map(args, model=None, log=print, progress=None, player=None, lighter=No
                                  gen=rgen, ratings=ratings[0] if one else ratings, audio_cfg=args.rhythm_audio_cfg,
                                  wanted=wanted[0] if one else wanted, check=getattr(progress, "check", None))
             for j, t in zip(part, [got] if one else got):
-                out[j] = t if t is None or not OFF_GRID_SOUNDS else rhythm.to_sounds(t, off_marks()[0], grid_times, 0.0, off_marks()[1])
+                if t is not None and args.timing_style == "tight":
+                    t = rhythm.tighten_grid(t, grid_times, n_beats * tokens.TICKS)
+                elif t is not None and OFF_GRID_SOUNDS:
+                    t = rhythm.to_sounds(t, off_marks()[0], grid_times, 0.0, off_marks()[1])
+                out[j] = t
         return out
 
     @functools.lru_cache(None)
@@ -710,8 +721,19 @@ def make_map(args, model=None, log=print, progress=None, player=None, lighter=No
         return lv
 
     def review(lv):
-        offset = export.spawn_offset(lv["stars"], lv["njs"], bpm) if lv["stars"] else 0
-        return checks.generated_review(lv, tempo, bpm, offset)
+        jump_offset = export.spawn_offset(lv["stars"], lv["njs"], bpm) if lv["stars"] else 0
+        report = checks.generated_review(lv, tempo, bpm, jump_offset)
+        hits = np.unique(lv["notes"]["beat"].astype(float))
+        sec = tempo.to_seconds(hits)
+        grid = (np.round((hits - offset) * 8) / 8) + offset
+        error = np.abs(tempo.to_seconds(grid) - sec)
+        report["timing"] = {
+            "mode": args.timing_style, "distinct_hits": len(hits),
+            "within_25ms_of_eighth_beat": int(np.count_nonzero(error <= 0.025)),
+            "median_grid_error_ms": round(float(np.median(error) * 1000), 1) if len(error) else None,
+            "audio_accent_match": round(rhythm.on_sound(sec, marks), 3),
+        }
+        return report
 
     marks = rhythm.accents(logmel, fps)
     planned_model = getattr(model, "pattern", False)
@@ -771,7 +793,8 @@ def make_map(args, model=None, log=print, progress=None, player=None, lighter=No
                                               args.gls_contrast, palette=args.light_palette,
                                               color_hold=args.gls_color_hold, outro_fade=args.gls_outro_fade,
                                               fixture_sweep=args.gls_fixture_sweep,
-                                              section_cues=cues if concert and args.gls_source != "notes" else ())
+                                              section_cues=cues if concert and args.gls_source != "notes" else (),
+                                              sync=args.gls_sync)
             if args.gls_intensity:
                 colors.extend(motion["color"])
                 colors.sort(key=lambda box: (box["b"], box["g"]))
@@ -886,6 +909,7 @@ def make_map(args, model=None, log=print, progress=None, player=None, lighter=No
                       "profile_used": bool(args.gls_profile) and args.gls_motion != "off" and duration > 0,
                       "color_settings": {"style": args.light_style, "palette": args.light_palette,
                                          "source": args.gls_source,
+                                         "sync": args.gls_sync,
                                          "pacing": args.light_pacing, "intensity": args.gls_intensity,
                                          "contrast": args.gls_contrast, "color_hold_seconds": args.gls_color_hold,
                                          "outro_fade_seconds": args.gls_outro_fade,

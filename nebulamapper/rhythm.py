@@ -498,6 +498,29 @@ def to_sounds(ticks, acc, beat_times, offset, spans):
     return new
 
 
+def tighten_grid(ticks, beat_times, end_tick, reach=0.045):
+    """Move nearby hits to eighth-beat subdivisions without merging or reordering them."""
+    ticks = np.asarray(ticks, dtype=np.int64)
+    if not len(ticks):
+        return ticks
+    step = TICKS // 8
+    target = ((ticks + step // 2) // step) * step
+    seconds = beat_to_sec(ticks / TICKS, beat_times)
+    aligned = beat_to_sec(target / TICKS, beat_times)
+    distance = np.abs(aligned - seconds)
+    result = ticks.copy()
+    for i in np.argsort(distance, kind="stable"):
+        move = target[i]
+        if not 0 <= move < end_tick or distance[i] > reach:
+            continue
+        if i and move - result[i - 1] < min(step // 2, ticks[i] - ticks[i - 1]):
+            continue
+        if i + 1 < len(ticks) and result[i + 1] - move < min(step // 2, ticks[i + 1] - ticks[i]):
+            continue
+        result[i] = move
+    return result
+
+
 def star_cfg(stars):
     return float(np.interp(stars, CFG_STARS, CFG))
 

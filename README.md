@@ -23,7 +23,7 @@ To build the optional native sampler, install Rust and run `python scripts/build
 
 Switch to **Stars** to request up to 16★ with the v1.5 map model. The final rating can differ from the target.
 
-**Map studio** divides setup into Track, Notes, Lighting, and Export tabs. Map output keeps Generate, a live summary of your settings, and downloads in the same panel. **Replay lab** has its own inputs and replay downloads.
+**Map studio** divides setup into Track, Analysis, Notes, Lighting, and Export tabs. Map output keeps Generate, a live summary of your settings, and downloads in the same panel. **Replay lab** has its own inputs and replay downloads.
 
 After generation, open **Map output → BeatSaver upload** to check the package, download the map ZIP, and open [BeatSaver's upload form](https://beatsaver.com/upload). Sign in to BeatSaver in your browser, attach the map ZIP, and disclose automated note generation. [BeatSaver's content policy](https://beatsaver.com/policy/tos) explains distribution rights and disclosure.
 
@@ -32,6 +32,10 @@ In **Difficulty** mode, use **Single**, **Practice**, or **Full set** to select 
 With v1.5, open **Lighting** to choose the lighting model or the faster rules engine. **Audio response** adds fades timed to bass and treble attacks, including between mapped notes. Choose Balanced, Strong, or Off, and use **Palette** to keep, swap, or unify the show’s red and blue colors. The CLI equivalents are `--lights`, `--light-response`, and `--light-palette`.
 
 **Lighting style** offers Balanced, Soft, and Pulse. Select **Group lighting (GLS)** to unlock Sweep, Wash, Chase, a brightness control, and the 25 GLS environments in the bundled catalog. Each environment uses its own color-capable light groups. [BSMG lightshow format](https://bsmg.wiki/mapping/map-format/lightshow.html) · [Environment catalog source](https://github.com/KivalEvan/BeatSaber-JSMap/blob/d676ad6a292385c86b069693e809132f60c72cce/src/beatmap/misc/environment.ts)
+
+Use **Analysis → Analyze track** for a spectrogram, an estimated BPM and beat track, and aligned bass, percussion, harmonic, and vocal-range energy lanes. The vocal-range lane includes instruments in the same frequency range.
+
+**Tight grid** timing snaps nearby rhythm-model hits to eighth-beat subdivisions before note placement without merging hits. Mapping reviews include grid distance and audio-accent matching. **Peak on the hit** schedules GLS fades early so peak brightness lands on the accent; **Fade up from the hit** preserves the later bloom.
 
 **Note generation** offers Flow for gentler turn sampling and Variety for shorter repeated runs. **Motif reuse** controls how strongly similar passages borrow earlier note positions and directions. It can match short eight-beat motifs as well as longer repeated sections and tolerates slight timing differences (`--copy`). **Off-grid timing penalty** discourages off-grid notes where the audio has no clear accent (`--off-grid`). Increase candidates per window and enable **Favor strong audio hits** to rank candidates by audio alignment. The CLI exposes these controls as `--note-style`, `--candidates`, and `--music-fit`.
 

@@ -123,8 +123,11 @@ CSS = f"""
 #title h1 .b {{ color: #83e4ce; }}
 #title p {{ color: #bdd3da; margin: 8px 0 0; }}
 #title nav {{ display: flex; gap: 8px; flex-wrap: wrap; }}
-#title nav a {{ color: #f1fcfb; border: 1px solid #639b93; border-radius: 9px; padding: 7px 12px; }}
+#title nav a {{ display: inline-flex; align-items: center; min-height: 38px; color: #f1fcfb;
+                border: 1px solid #639b93; border-radius: 9px; padding: 7px 12px; text-decoration: none !important; }}
 #title nav a:hover, #title nav a:focus-visible {{ background: #235452; }}
+#title nav a:focus-visible {{ outline: 2px solid #83e4ce; outline-offset: 2px; }}
+#song-analysis img {{ max-width: 100%; height: auto; }}
 .hint p {{ font-size: 13px; opacity: .65; margin: -4px 2px 4px; }}
 #no-gpu {{ color: {RED}; text-align: center; padding: 8px 0; }}
 #go, #play {{ background: #83e4ce; border: 1px solid #56b8a4; color: #092b28; font-weight: 800; }}
@@ -669,7 +672,7 @@ def build(ckpt, device):
              lighting_engine, light_response, light_palette, light_style, mapping_review, gls_scene, gls_intensity,
              light_pacing, gls_motion, gls_spins, gls_layout, gls_contrast, gls_strength, gls_cooldown, gls_tracks,
              gls_color_hold, gls_source, note_style, note_candidates, music_fit, gls_outro_fade, motif_reuse,
-             fixture_sweep, off_grid,
+             fixture_sweep, off_grid, timing_style, gls_sync,
              request: gr.Request):
         if not song:
             raise gr.Error("Add a song first.")
@@ -710,6 +713,7 @@ def build(ckpt, device):
             argv += ["--lights", lighting_engine, "--light-response", light_response, "--light-palette", light_palette,
                      "--light-style", light_style, "--light-pacing", light_pacing]
             if grouped:
+                argv += ["--gls-sync", gls_sync]
                 argv += ["--gls-intensity", str(gls_intensity), "--gls-motion", gls_motion, "--gls-layout", gls_layout]
                 argv += ["--gls-source", gls_source]
                 argv += ["--gls-contrast", str(gls_contrast), "--gls-motion-strength", str(gls_strength),
@@ -722,7 +726,7 @@ def build(ckpt, device):
         if version == hub.NEWEST:
             argv += ["--mapping-review", mapping_review, "--note-style", note_style,
                      "--candidates", str(int(note_candidates)), "--copy", str(motif_reuse),
-                     "--off-grid", str(off_grid)]
+                     "--off-grid", str(off_grid), "--timing-style", timing_style]
             if music_fit and note_candidates > 1:
                 argv.append("--music-fit")
         for flag, value in (("--title", title), ("--artist", artist), ("--cover", cover)):
@@ -864,6 +868,12 @@ def build(ckpt, device):
                                         title = gr.Textbox(label="Song title", show_label=False, placeholder="Song title")
                                         artist = gr.Textbox(label="Artist", show_label=False, placeholder="Artist")
                                 auto_cover = gr.State(None)
+                            with gr.Tab("Analysis", id="analysis"):
+                                gr.Markdown("## Song spectrum")
+                                analyze = gr.Button("Analyze track", variant="primary", interactive=False)
+                                analysis_summary = gr.Markdown()
+                                analysis_plot = gr.Plot(label="Song analysis", show_label=False, elem_id="song-analysis")
+                                gr.Markdown("The vocal-range lane estimates harmonic energy in a common vocal range. It also includes instruments in that range. Beat marks are an estimate from the source audio.")
                             with gr.Tab("Notes", id="notes"):
                                 mode = gr.Radio(["Difficulty", "Stars"], value="Difficulty", show_label=False, elem_id="mode")
                                 with gr.Row(elem_id="difficulty-presets") as presets:
@@ -893,6 +903,9 @@ def build(ckpt, device):
                                                                     info="Ranks candidates by how their timing fits the song. Requires 2 or more.")
                                         motif_reuse = gr.Slider(0, 8, value=4, step=0.5, label="Motif reuse",
                                                                info="Reuse note positions and directions when short motifs or longer sections return. Zero turns reuse off.")
+                                        timing_style = gr.Dropdown([("Adaptive", "adaptive"), ("Tight grid", "tight")],
+                                                                  value="adaptive", label="Note timing",
+                                                                  info="Tight uses the rhythm model and snaps nearby hits to eighth-beat subdivisions.")
                                         off_grid = gr.Slider(0, 5, value=0, step=0.5, label="Off-grid timing penalty",
                                                              info="Discourage off-grid hits, such as triplets, where the audio has no clear accent.")
                                     arcs = gr.Radio(AMOUNTS, value="Normal", label="Arcs")
@@ -928,6 +941,8 @@ def build(ckpt, device):
                                                                    ("Generic", "generic")], value="guide",
                                                                   label="Fixture choreography")
                                             scene_description = gr.Markdown(scene_details("Weave", "guide"))
+                                            gls_sync = gr.Radio([("Peak on the hit", "attack"), ("Fade up from the hit", "bloom")],
+                                                               value="attack", label="Accent timing")
                                             with gr.Accordion("GLS tuning", open=False):
                                                 with gr.Row():
                                                     gls_preset_buttons = [gr.Button(name, size="sm") for name in GLS_PRESETS]
@@ -1067,6 +1082,18 @@ def build(ckpt, device):
         for ev in (youtube_go.click, youtube_link.submit):
             ev(from_youtube, youtube_link, song, concurrency_limit=1)
         song.change(song_names, [song, version], [names, title, artist, cover, auto_cover, diff, song_stars])
+        def analyze_song(path):
+            from nebulamapper.song_analysis import overview
+            if not path:
+                raise gr.Error("Add a song in the Track tab first.")
+            try:
+                return overview(path)
+            except (OSError, ValueError) as error:
+                raise gr.Error(str(error)) from error
+
+        analysis_event = analyze.click(analyze_song, song, [analysis_plot, analysis_summary], api_visibility="private")
+        song.change(lambda path: (gr.update(interactive=bool(path)), None, ""), song,
+                    [analyze, analysis_plot, analysis_summary], queue=False, cancels=[analysis_event])
         for box in (title, artist):
             box.blur(renamed, [title, artist, cover, auto_cover], [cover, auto_cover, artist])
         mode.change(lambda m: (gr.update(visible=m == "Difficulty"),) * 3 + (gr.update(visible=m == "Stars"),),
@@ -1082,7 +1109,7 @@ def build(ckpt, device):
                         lighting_engine, light_response, light_palette, light_style, mapping_review, gls_scene, gls_intensity,
                         light_pacing, gls_motion, gls_spins, gls_layout, gls_contrast, gls_strength, gls_cooldown, gls_tracks,
                         gls_color_hold, gls_source, note_style, note_candidates, music_fit, gls_outro_fade, motif_reuse,
-                        fixture_sweep, off_grid],
+                        fixture_sweep, off_grid, timing_style, gls_sync],
                  [out, status, stop, last_map, result_actions], js=SCROLL)
         summary_inputs = [mode, diff, count, *stars, extras, lighting_engine, gls_scene, gls_motion, fmt, version]
         gr.on([demo.load, *(component.change for component in summary_inputs)],

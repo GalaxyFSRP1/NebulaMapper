@@ -133,7 +133,7 @@ def whole_group_filter(reverse=False):
 
 def group_color_boxes(events, beat_times, style, environment, intensity=1.0, pacing="calm", song_end=None,
                       layout_aware=True, contrast=None, palette="original", color_hold=DEFAULT_COLOR_HOLD,
-                      outro_fade=DEFAULT_OUTRO_FADE, fixture_sweep=None, section_cues=()):
+                      outro_fade=DEFAULT_OUTRO_FADE, fixture_sweep=None, section_cues=(), sync="bloom"):
     """Use shared accent times, gentle attacks, and a dim level between accents."""
     if not intensity:
         return []
@@ -207,7 +207,11 @@ def group_color_boxes(events, beat_times, style, environment, intensity=1.0, pac
         j = int(np.searchsorted(seconds, sec + 0.16, side="right"))
         for _, track, value in hits[i:j]:
             active.setdefault(track, value)
-        offsets = sec_to_beat(sec + np.array([sweep_seconds, gap * 0.48, gap * 0.79]), beat_times) - beat
+        lead = min(0.15, gap * 0.25, max(0, sec - beat_times[0])) if sync == "attack" else 0.0
+        event_beat = float(sec_to_beat(np.array([sec - lead]), beat_times)[0]) if lead else beat
+        attack = lead if sync == "attack" else gap * 0.48
+        release = lead + gap * 0.55 if sync == "attack" else gap * 0.79
+        offsets = sec_to_beat(sec - lead + np.array([sweep_seconds, attack, release]), beat_times) - event_beat
         spread, rise, settle = (round(float(x), 5) for x in offsets)
         if style == "chase" and len(active) > 1 and beat not in section_beats:
             tracks = sorted(active)
@@ -224,7 +228,7 @@ def group_color_boxes(events, beat_times, style, environment, intensity=1.0, pac
                 color = old_color
             last_color[track] = (color, sec if color != old_color else changed)
             for group in groups[track]:
-                if track not in started and beat > 0:
+                if track not in started and event_beat > 0:
                     result.append(_reference_light(group, color, floor))
                 accent_level = min(intensity, peak * 1.22) if section_beats.get(beat) else peak
                 frames = [
@@ -234,7 +238,10 @@ def group_color_boxes(events, beat_times, style, environment, intensity=1.0, pac
                         (rise, 1, accent_level), (settle, 1, floor),
                     )
                 ]
-                result.append({"b": beat, "g": group, "e": [{
+                if sync == "attack" and not lead:
+                    frames.pop(0)
+                    frames[0]["i"] = 0
+                result.append({"b": round(event_beat, 5), "g": group, "e": [{
                     "f": whole_group_filter((group + round(beat)) % 2),
                     "w": spread, "d": 1, "r": 0.0, "t": 1, "b": 0, "i": 0, "e": frames,
                 }]})
