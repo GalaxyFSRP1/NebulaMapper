@@ -68,6 +68,7 @@ STAR_ASK = ('<div class="star"><span>Enjoying NebulaMapper? A star on GitHub hel
             f'<a href="{GITHUB}" target="_blank" rel="noopener" onclick="try{{localStorage.setItem(\'nebulamapper-starred\',\'1\')}}'
             f'catch(e){{}};setTimeout(()=>document.body.classList.add(\'starred\'),400)">{GITHUB_MARK}Star on GitHub</a></div>')
 DISCORD = "https://discord.gg/SYygptEBqW"
+BEATSAVER_UPLOAD = "https://beatsaver.com/upload"
 DISCORD_MARK = ('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515'
                 'c-.211.375-.457.88-.626 1.282a18.27 18.27 0 0 0-5.417 0 12.64 12.64 0 0 0-.635-1.282'
                 'A19.736 19.736 0 0 0 3.87 4.374C.78 8.953-.058 13.418.361 17.82a19.9 19.9 0 0 0 5.993 3.03'
@@ -530,6 +531,29 @@ def map_levels(path):
     return [(Status.NAMES.get(n, n), n) for n in names]
 
 
+def beatsaver_preflight(path):
+    """Check the generated package and its declared files before handing it off."""
+    with beatmap.open_map(path) as archive:
+        info = beatmap.read_info(archive)
+        raw = beatmap._json(archive, "Info.dat")
+        cover = raw.get("_coverImageFilename") or raw.get("coverImageFilename")
+        if not info.difficulties or not cover:
+            raise ValueError("The map needs at least one difficulty and a cover image.")
+        files = [info.audio_file, cover, *(d["filename"] for d in info.difficulties)]
+        if "difficultyBeatmaps" in raw:
+            files.extend([info.audio_data_file, *(d.get("lightshow_file") for d in info.difficulties)])
+        for name in files:
+            if not name:
+                raise ValueError("Info.dat has a missing file reference.")
+            if not archive.getinfo(beatmap._member(archive, name)).file_size:
+                raise ValueError(f"{name} is empty.")
+        with archive.open(beatmap._member(archive, info.audio_file)) as audio:
+            header = audio.read(64)
+            if not header.startswith(b"OggS") or b"vorbis" not in header:
+                raise ValueError("Song audio must be Ogg Vorbis.")
+    return len(info.difficulties)
+
+
 def build(ckpt, device):
     active = {}
 
@@ -537,6 +561,22 @@ def build(ckpt, device):
         environment = GLS_SCENES[scene]
         choreography = "Guide layout" if layout == "guide" and environment in LAYOUTS else "Generic layout"
         return f"{choreography} · {len(GLS_GROUPS[environment])} color-capable groups in the catalog"
+
+    def prepare_beatsaver(result):
+        if result is None:
+            return gr.update(visible=False), gr.update(value=None, visible=False), ""
+        path = result[0]
+        try:
+            difficulties = beatsaver_preflight(path)
+        except Exception as error:
+            return gr.update(visible=True), gr.update(value=None, visible=False), (
+                f"**Package check failed.** {error}"
+            )
+        label = "difficulty" if difficulties == 1 else "difficulties"
+        return gr.update(visible=True), gr.update(value=path, visible=True), (
+            f"Checked the cover, Ogg Vorbis audio, and file references for {difficulties} {label}. "
+            "Download the ZIP, then attach it on BeatSaver. Declare automated note generation and confirm distribution rights."
+        )
 
     def map_summary(mode, difficulties, count, star1, star2, star3, star4, star5,
                     extras, engine, scene, motion, fmt, version):
@@ -944,6 +984,10 @@ def build(ckpt, device):
                         with gr.Row(visible=False) as result_actions:
                             reuse_seed = gr.Button("Reuse seed", size="sm")
                             open_replay = gr.Button("Open in replay tab", size="sm")
+                        with gr.Accordion("BeatSaver upload", open=False, visible=False) as beatsaver_panel:
+                            beatsaver_status = gr.Markdown()
+                            upload_zip = gr.DownloadButton("Download map ZIP", visible=False)
+                            gr.Button("Open BeatSaver upload", link=BEATSAVER_UPLOAD)
             with gr.Tab("Replay lab", id="replay"):
                 with gr.Row(elem_id="replay-workspace"):
                     with gr.Column(scale=2, elem_id="replay-controls"):
@@ -1045,6 +1089,8 @@ def build(ckpt, device):
               map_summary, summary_inputs, settings_summary, queue=False, show_progress="hidden", api_visibility="private")
         stop.click(stop_generation, queue=False, api_visibility="private")
         reuse_seed.click(lambda result: str(result[1]) if result else gr.skip(), last_map, seed, queue=False)
+        last_map.change(prepare_beatsaver, last_map, [beatsaver_panel, upload_zip, beatsaver_status],
+                        queue=False, show_progress="hidden", api_visibility="private")
         open_replay.click(lambda result: (result[0], gr.Tabs(selected="replay")) if result else (gr.skip(), gr.skip()),
                           last_map, [map_zip, tabs], queue=False)
         version.change(lambda v: gr.update(visible=v.split()[0] == hub.NEWEST), version, rhythm)

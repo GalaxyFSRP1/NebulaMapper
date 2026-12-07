@@ -25,6 +25,8 @@ Switch to **Stars** to request up to 16★ with the v1.5 map model. The final ra
 
 **Map studio** divides setup into Track, Notes, Lighting, and Export tabs. Map output keeps Generate, a live summary of your settings, and downloads in the same panel. **Replay lab** has its own inputs and replay downloads.
 
+After generation, open **Map output → BeatSaver upload** to check the package, download the map ZIP, and open [BeatSaver's upload form](https://beatsaver.com/upload). Sign in to BeatSaver in your browser, attach the map ZIP, and disclose automated note generation. [BeatSaver's content policy](https://beatsaver.com/policy/tos) explains distribution rights and disclosure.
+
 In **Difficulty** mode, use **Single**, **Practice**, or **Full set** to select a group of difficulties in one click. Turn on **Quick generation** in the Notes tab to try fewer candidates with v1.5. The results panel shows the seed and provides buttons to reuse it or open the generated map in the replay tab.
 
 With v1.5, open **Lighting** to choose the lighting model or the faster rules engine. **Audio response** adds fades timed to bass and treble attacks, including between mapped notes. Choose Balanced, Strong, or Off, and use **Palette** to keep, swap, or unify the show’s red and blue colors. The CLI equivalents are `--lights`, `--light-response`, and `--light-palette`.
