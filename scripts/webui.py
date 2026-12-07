@@ -672,7 +672,7 @@ def build(ckpt, device):
              lighting_engine, light_response, light_palette, light_style, mapping_review, gls_scene, gls_intensity,
              light_pacing, gls_motion, gls_spins, gls_layout, gls_contrast, gls_strength, gls_cooldown, gls_tracks,
              gls_color_hold, gls_source, note_style, note_candidates, music_fit, gls_outro_fade, motif_reuse,
-             fixture_sweep, off_grid, timing_style, gls_sync,
+             fixture_sweep, off_grid, timing_style, gls_sync, wall_style, wall_rate,
              request: gr.Request):
         if not song:
             raise gr.Error("Add a song first.")
@@ -727,6 +727,10 @@ def build(ckpt, device):
             argv += ["--mapping-review", mapping_review, "--note-style", note_style,
                      "--candidates", str(int(note_candidates)), "--copy", str(motif_reuse),
                      "--off-grid", str(off_grid), "--timing-style", timing_style]
+            if "Walls" in extras:
+                argv += ["--wall-style", wall_style]
+                if wall_rate != "auto":
+                    argv += ["--walls", wall_rate]
             if music_fit and note_candidates > 1:
                 argv.append("--music-fit")
         for flag, value in (("--title", title), ("--artist", artist), ("--cover", cover)):
@@ -911,6 +915,15 @@ def build(ckpt, device):
                                     arcs = gr.Radio(AMOUNTS, value="Normal", label="Arcs")
                                     chains = gr.Radio(AMOUNTS, value="Normal", label="Chains")
                                     extras = gr.CheckboxGroup(["Walls", "Bombs", "Lights"], value=["Walls", "Bombs", "Lights"], label="Include")
+                                    with gr.Row() as wall_controls:
+                                        wall_style = gr.Dropdown([("Auto", "auto"), ("Model walls", "model"),
+                                                                  ("Sidestep", "sidestep"), ("Layered", "layered")],
+                                                                 value="auto", label="Wall style",
+                                                                 info="Auto uses Layered for v4. Sidestep and Layered need v3 or v4.")
+                                        wall_rate = gr.Dropdown([("Auto", "auto"), ("Sparse · 6/min", "6"),
+                                                                 ("Medium · 12/min", "12"), ("Dense · 20/min", "20")],
+                                                                value="auto", label="Wall density",
+                                                                info="Placement rules can reduce the actual count.")
                                     replay = gr.Checkbox(False, label="Also make replays",
                                                          info="The player model plays each difficulty and saves a .bsor replay "
                                                               "next to the map zip.")
@@ -1109,7 +1122,7 @@ def build(ckpt, device):
                         lighting_engine, light_response, light_palette, light_style, mapping_review, gls_scene, gls_intensity,
                         light_pacing, gls_motion, gls_spins, gls_layout, gls_contrast, gls_strength, gls_cooldown, gls_tracks,
                         gls_color_hold, gls_source, note_style, note_candidates, music_fit, gls_outro_fade, motif_reuse,
-                        fixture_sweep, off_grid, timing_style, gls_sync],
+                        fixture_sweep, off_grid, timing_style, gls_sync, wall_style, wall_rate],
                  [out, status, stop, last_map, result_actions], js=SCROLL)
         summary_inputs = [mode, diff, count, *stars, extras, lighting_engine, gls_scene, gls_motion, fmt, version]
         gr.on([demo.load, *(component.change for component in summary_inputs)],
@@ -1123,6 +1136,9 @@ def build(ckpt, device):
         version.change(lambda v: gr.update(visible=v.split()[0] == hub.NEWEST), version, rhythm)
         version.change(lambda v: gr.update(visible=v.split()[0] == hub.NEWEST), version, quick)
         version.change(lambda v: gr.update(visible=v.split()[0] == hub.NEWEST), version, note_sampling)
+        gr.on([extras.change, version.change],
+              lambda parts, v: gr.update(visible="Walls" in parts and v.split()[0] == hub.NEWEST),
+              [extras, version], wall_controls, queue=False, show_progress="hidden", api_visibility="private")
         version.change(lambda v: gr.update(visible=v.split()[0] == hub.NEWEST), version, lighting_controls)
         version.change(lambda v: gr.update(visible=v.split()[0] == hub.NEWEST), version, mapping_review)
         def lighting_options(engine, model_version, current_style):

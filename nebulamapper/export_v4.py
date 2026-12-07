@@ -45,6 +45,7 @@ class Metadata:
 
 def gameplay(chart):
     result = {"version": "4.0.0", "spawnRotations": [], "spawnRotationsData": []}
+    # Keep exact wall dimensions in the indexed v4 metadata.
     collections = (("colorNotes", ("x", "y", "c", "d", "a")), ("bombNotes", ("x", "y")),
                    ("obstacles", ("x", "y", "d", "w", "h")))
     for name, fields in collections:

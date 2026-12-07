@@ -20,6 +20,7 @@ from nebulamapper.data import sec_to_beat
 from nebulamapper.environments import GLS_GROUPS
 from nebulamapper.gls_layouts import LAYOUTS
 from nebulamapper.gls_motion import environment_motion
+from nebulamapper import walls as wall_design
 from nebulamapper.tokens import SWING
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -225,7 +226,9 @@ def parser():
     ap.add_argument("--arc-rate", type=float, default=0.0,
                     help="arcs per note to steer toward (human maps that have arcs: ~0.025); 0: off")
     ap.add_argument("--walls", type=float, default=None,
-                    help="walls a minute to steer toward (default: by the stars, sample.WALL_RATE; 0: the model's own)")
+                    help="target walls per minute (0: model's own rate or automatic designed-wall spacing)")
+    ap.add_argument("--wall-style", choices=wall_design.STYLES, default="auto",
+                    help="auto uses layered walls for v4; sidestep and layered require v3 or v4")
     ap.add_argument("--min-p", type=float, default=0.0, help="keep tokens at least this share of the likeliest's (0: top-p)")
     ap.add_argument("--style-lift", type=float, default=1.0, help=argparse.SUPPRESS)
     ap.add_argument("--pattern-plan", help=argparse.SUPPRESS)
@@ -459,7 +462,15 @@ def make_map(args, model=None, log=print, progress=None, player=None, lighter=No
     if legacy and args.note_style != "default":
         raise ValueError("Note sampling styles require a v1.5 map model")
     if legacy:
+        if not args.no_walls and args.wall_style not in ("auto", "model"):
+            raise ValueError("Designed walls require a v1.5 map model")
         return legacy_run(args, model, log, progress, player)
+    wall_style = ("layered" if args.format == "v4" else "model") if args.wall_style == "auto" else args.wall_style
+    designed_walls = not args.no_walls and wall_style != "model"
+    if designed_walls and args.format == "v2":
+        raise ValueError("Designed walls require v3 or v4 to preserve wall dimensions")
+    if designed_walls and args.walls is not None and (not np.isfinite(args.walls) or args.walls < 0):
+        raise ValueError("--walls must be a finite, nonnegative rate for designed walls")
     if args.seed is None:
         args.seed = int(np.random.default_rng().integers(1_000_000))
     log(f"seed {args.seed}")
@@ -561,7 +572,7 @@ def make_map(args, model=None, log=print, progress=None, player=None, lighter=No
     if len(set(names)) < len(names):
         raise ValueError(f"two difficulties would share a name ({', '.join(names)}); name them with --difficulty")
     njs = njs * len(stars) if len(njs) == 1 else njs
-    objects = (0 if args.no_walls else tokens.OBJ_WALLS) | (0 if args.no_bombs else tokens.OBJ_BOMBS) \
+    objects = (0 if args.no_walls or designed_walls else tokens.OBJ_WALLS) | (0 if args.no_bombs else tokens.OBJ_BOMBS) \
         | (0 if args.no_arcs else tokens.OBJ_ARCS)
     styles = None
     if args.style:
@@ -689,6 +700,9 @@ def make_map(args, model=None, log=print, progress=None, player=None, lighter=No
         wall_seconds = tempo.to_seconds(walls["beat"] + walls["duration"]) - tempo.to_seconds(walls["beat"])
         walls = walls[wall_seconds >= 0.015]
         arcs = arcs[arcs["tail_beat"] <= end_beat]
+        if designed_walls:
+            walls = wall_design.arrange(notes, bombs, arcs, tempo, offset, START_S, end_beat,
+                                        wall_style, args.walls, args.seed)
         if not args.no_bombs:
             bombs = sample.reset_bombs(notes, bombs, walls, tempo.to_seconds, args.seed or 0)
         start_beat = float(tempo.to_beats(np.array([START_S]))[0])
@@ -715,6 +729,7 @@ def make_map(args, model=None, log=print, progress=None, player=None, lighter=No
                     walls=walls, arcs=arcs, chains=chains, on=rhythm.on_sound(np.unique(secs), marks))
         lv["obstacle_repairs"] = {"conflicting_bombs_removed": bomb_count - len(bombs),
                                   "conflicting_walls_removed": wall_count - len(walls)}
+        lv["wall_style"] = "off" if args.no_walls else wall_style
         if args.mapping_review == "prefer-clean":
             lv["review"] = review(lv)
             lv["review_penalty"] = 4 * checks.review_penalty(lv["review"], name)
@@ -723,6 +738,10 @@ def make_map(args, model=None, log=print, progress=None, player=None, lighter=No
     def review(lv):
         jump_offset = export.spawn_offset(lv["stars"], lv["njs"], bpm) if lv["stars"] else 0
         report = checks.generated_review(lv, tempo, bpm, jump_offset)
+        report["walls"] = {
+            "style": lv["wall_style"], "count": len(lv["walls"]),
+            "geometry_variants": len({(w["layer"], w["width"], w["height"]) for w in lv["walls"]}),
+        }
         hits = np.unique(lv["notes"]["beat"].astype(float))
         sec = tempo.to_seconds(hits)
         grid = (np.round((hits - offset) * 8) / 8) + offset
