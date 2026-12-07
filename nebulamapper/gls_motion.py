@@ -90,7 +90,7 @@ def environment_motion(environment, beat_times, cues, seed, mode, spins=True, la
                 for i in spin_groups:
                     if lane_by_group[i] not in selected:
                         selected.append(lane_by_group[i])
-        amount_factor = float(rng.uniform(0.55, 1) * (0.55 + 0.45 * strength))
+        amount_factor = float(rng.uniform(0.82, 1) * (0.75 + 0.25 * strength))
         mirror = -1 if bank_uses[pattern] % 2 == 0 else 1
         for group, rotation, translation in selected:
             delay = 0.0
@@ -120,10 +120,13 @@ def environment_motion(environment, beat_times, cues, seed, mode, spins=True, la
                     end_turn = min(stop, start + (2.0 if dynamic else 2.8))
                     turn_at = round(float(sec_to_beat(np.array([end_turn]), beat_times)[0]) - b, 5)
                 previous[group, kind] = axis, sign
-                scale = (36.0 if dynamic else 18.0) if kind == "rotation" else (1.1 if dynamic else 0.48)
+                scale = (58.0 if dynamic else 34.0) if kind == "rotation" else (1.35 if dynamic else 0.75)
                 if fixture is not None and kind == "translation":
                     scale *= fixture.travel
-                amount = round(amount_factor * scale * sign * strength_multiplier * (0.78 if delay else 1), 3)
+                amount = amount_factor * scale * strength_multiplier * (0.78 if delay else 1)
+                if kind == "rotation":
+                    amount = min(amount, 165.0)
+                amount = round(amount * sign, 3)
                 shape = "open" if delay and pattern == "sweep" else pattern
                 box = _motion_box(axis, group, duration - delay, amount, kind == "rotation", shape, turn_at)
                 channel = (kind, group, axis)

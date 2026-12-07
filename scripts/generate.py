@@ -725,15 +725,12 @@ def make_map(args, model=None, log=print, progress=None, player=None, lighter=No
     concert = args.gls_motion == "concert"
     layout_aware = args.gls_layout == "guide" and args.environment in LAYOUTS
     if grouped:
-        duration = dur if concert else max(0, min(dur, float(tempo.to_seconds(end_beat))))
+        duration = dur
         if duration > 0 and args.gls_motion != "off":
             profile = gls_audio.load_profile(args.gls_profile) if args.gls_profile else None
             times, features = gls_audio.motion_features(logmel, fps, duration)
             cues = gls_audio.motion_cues(times, features, duration, args.gls_motion in ("dynamic", "concert"),
                                           profile, concert=concert)
-            if not cues and args.environment == "Dragons2Environment" and duration >= 1.6 and features[:, -1].max() > -48:
-                cues = [(float(start), min(duration, float(start) + 3.5), "sweep", 0.55)
-                        for start in np.arange(0.0, duration - 1.6, 5.0)]
         motion = environment_motion(args.environment, beat_times, cues, args.seed, args.gls_motion, args.gls_spins,
                                     layout_aware, args.gls_motion_strength, args.gls_spin_cooldown)
         for kind in ("rotation", "translation"):
@@ -780,8 +777,8 @@ def make_map(args, model=None, log=print, progress=None, player=None, lighter=No
                 colors.sort(key=lambda box: (box["b"], box["g"]))
             lv["color_boxes"] = colors
             lv["group_motion"] = {kind: groups for kind, groups in motion.items() if kind != "color"}
-            motion_count = sum(len(groups) for groups in lv["group_motion"].values())
-            say(f"lights: {len(colors)} GLS color groups, {motion_count} movement and effect groups")
+            say(f"lights: {len(colors)} color, {len(motion['rotation'])} rotation, "
+                f"{len(motion['translation'])} translation, {len(motion['fx'])} effect groups")
             show = []
         elif show:
             show = lights.smooth_basic_show(show, beat_times, args.light_pacing)

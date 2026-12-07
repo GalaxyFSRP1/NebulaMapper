@@ -852,7 +852,7 @@ def build(ckpt, device):
                                             music_fit = gr.Checkbox(False, label="Favor strong audio hits",
                                                                     info="Ranks candidates by how their timing fits the song. Requires 2 or more.")
                                         motif_reuse = gr.Slider(0, 8, value=4, step=0.5, label="Motif reuse",
-                                                               info="Higher values favor matching patterns in similar passages. Zero disables the bias.")
+                                                               info="Reuse note positions and directions when short motifs or longer sections return. Zero turns reuse off.")
                                         off_grid = gr.Slider(0, 5, value=0, step=0.5, label="Off-grid timing penalty",
                                                              info="Discourage off-grid hits, such as triplets, where the audio has no clear accent.")
                                     arcs = gr.Radio(AMOUNTS, value="Normal", label="Arcs")

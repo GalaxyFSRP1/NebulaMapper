@@ -98,16 +98,16 @@ def motion_cues(times, features, duration, dynamic, profile=None, concert=False)
     for _, start, stop, kind, strength in sorted(candidates, key=lambda cue: (-cue[0], cue[1])):
         if stop - start >= 1.4 and all(stop <= a or start >= b for a, b, _, _ in chosen):
             chosen.append((start, stop, kind, strength))
-    if concert:
+    if concert or not chosen:
         fills = []
         cursor = 0.0
         for start, stop, _, _ in [*sorted(chosen), (duration, duration, "", 0)]:
             while start - cursor >= 1.6:
-                end = min(start, cursor + 2.8)
+                end = min(start, cursor + (2.8 if concert else 3.6))
                 frames = (times >= cursor) & (times < end)
                 if frames.any() and np.median(features[frames, -1]) > -48:
                     kind = "sweep" if len(fills) % 2 == 0 else "open"
-                    fills.append((cursor, end, kind, 0.48))
+                    fills.append((cursor, end, kind, 0.55))
                 cursor = end
             cursor = stop
         chosen.extend(fills)

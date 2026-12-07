@@ -1864,6 +1864,9 @@ STRAIGHT, TRIPLET = 0, 1
 
 
 COPY_BLOCK = 8
+COPY_TIMING_TOLERANCE = TICKS // 16
+
+
 def copy_hook(ev, b, logmel, fps, beat_times, offset, amount):
     have = ev["tick"][ev["kind"] == NOTE]
     if not len(have):
@@ -1871,10 +1874,15 @@ def copy_hook(ev, b, logmel, fps, beat_times, offset, amount):
     start, lo = b + CONTEXT, int(have.min()) // TICKS
     first = min(lo, b)
     prints = beat_prints(logmel, fps, beat_times, offset, first, start + WINDOW - COPY_BLOCK + MEM_BEATS - first)
-    swings, notes, push = {}, {}, {}
+    swings, notes, push, note_push = {}, {}, {}, {}
     for s0 in range(start, start + WINDOW, COPY_BLOCK):
         m, sim = best_match(prints, first, s0, lo)
         w = float(np.clip((sim - REPEAT_SIM[0]) / (REPEAT_SIM[1] - REPEAT_SIM[0]), 0, 1))
+        if w < 0.5:
+            short_match, short_sim = best_match(prints, first, s0, lo, span=COPY_BLOCK)
+            short_weight = float(np.clip((short_sim - 0.90) / 0.08, 0, 1))
+            if short_weight > w:
+                m, w = short_match, short_weight
         if m is None or w == 0:
             continue
         shift = (s0 - m) * TICKS
@@ -1886,23 +1894,36 @@ def copy_hook(ev, b, logmel, fps, beat_times, offset, amount):
                 push[t] = amount * w
             elif e["kind"] == NOTE:
                 notes.setdefault(t, {}).setdefault(h, []).append(VOCAB.note(h, int(e["cell"]), int(e["dir"])))
+                note_push[t] = amount * w
     if not notes:
         return None
     lo_t, hi_t = start * TICKS, (start + WINDOW) * TICKS
     swing_bias = {t: torch.full((8,), -push[t]).index_fill_(0, torch.tensor(sw), push[t]) for t, sw in swings.items()}
+    hand_ticks = {hand: sorted(t for t, by_hand in notes.items() if hand in by_hand) for hand in (0, 1)}
 
     def hook(lg, rules):
         hook.copying = set()
         for i, r in enumerate(rules):
             t = r.tick
-            if t is None or not lo_t <= t < hi_t or r.need_dur or t not in swing_bias:
+            if t is None or not lo_t <= t < hi_t or r.need_dur:
                 continue
-            hook.copying.add(i)
             h = r.need_note
             if h is not None:
                 if h in notes.get(t, {}):
-                    lg[i, notes[t][h]] += push[t]
-            else:
+                    lg[i, notes[t][h]] += note_push[t]
+                    if t in swing_bias:
+                        hook.copying.add(i)
+                    continue
+                ticks = hand_ticks[h]
+                j = bisect.bisect_left(ticks, t)
+                same_phrase = [k for k in ticks[max(0, j - 1):j + 1] if
+                               (k - lo_t) // (COPY_BLOCK * TICKS) == (t - lo_t) // (COPY_BLOCK * TICKS)]
+                if same_phrase:
+                    closest = min(same_phrase, key=lambda k: abs(k - t))
+                    if abs(closest - t) <= COPY_TIMING_TOLERANCE:
+                        lg[i, notes[closest][h]] += note_push[closest] * 0.65
+            elif t in swing_bias:
+                hook.copying.add(i)
                 lg[i, VOCAB.swing0:VOCAB.swing0 + 8] += swing_bias[t]
                 more = [x for v in notes.get(t, {}).values() for x in v]
                 if more:

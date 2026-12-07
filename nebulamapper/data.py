@@ -115,17 +115,17 @@ def beat_prints(logmel, fps, beat_times, offset, first, n):
     return m.reshape(n, -1)
 
 
-def best_match(prints, first, start, lo):
-    s, hi = start - first, start - MEM_BEATS - first
+def best_match(prints, first, start, lo, span=MEM_BEATS):
+    s, hi = start - first, start - span - first
     lo = max(lo - first, 0)
-    if hi < lo or s + MEM_BEATS > len(prints):
+    if hi < lo or s + span > len(prints):
         return None, 0.0
-    target = prints[s:s + MEM_BEATS]
-    g = prints[lo:hi + MEM_BEATS] @ target.T
-    k = np.arange(hi - lo + 1)[:, None] + np.arange(MEM_BEATS)
-    dots = g[k, np.arange(MEM_BEATS)].sum(1)
-    sq = np.concatenate([[0], np.cumsum((prints[lo:hi + MEM_BEATS] ** 2).sum(1))])
-    norms = np.sqrt(sq[MEM_BEATS:] - sq[:-MEM_BEATS] + 1e-6) * np.sqrt((target ** 2).sum() + 1e-6)
+    target = prints[s:s + span]
+    g = prints[lo:hi + span] @ target.T
+    k = np.arange(hi - lo + 1)[:, None] + np.arange(span)
+    dots = g[k, np.arange(span)].sum(1)
+    sq = np.concatenate([[0], np.cumsum((prints[lo:hi + span] ** 2).sum(1))])
+    norms = np.sqrt(sq[span:] - sq[:-span] + 1e-6) * np.sqrt((target ** 2).sum() + 1e-6)
     sim = dots / norms
     j = int(np.argmax(sim))
     return lo + j + first, float(sim[j])

@@ -207,7 +207,7 @@ def group_color_boxes(events, beat_times, style, environment, intensity=1.0, pac
         j = int(np.searchsorted(seconds, sec + 0.16, side="right"))
         for _, track, value in hits[i:j]:
             active.setdefault(track, value)
-        offsets = sec_to_beat(sec + np.array([sweep_seconds, gap * 0.38, gap * 0.76]), beat_times) - beat
+        offsets = sec_to_beat(sec + np.array([sweep_seconds, gap * 0.48, gap * 0.79]), beat_times) - beat
         spread, rise, settle = (round(float(x), 5) for x in offsets)
         if style == "chase" and len(active) > 1 and beat not in section_beats:
             tracks = sorted(active)
