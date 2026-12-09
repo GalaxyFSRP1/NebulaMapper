@@ -17,7 +17,7 @@ pip install -e .
 python scripts/webui.py
 ```
 
-To build the optional Rust accelerator for sampling rules and GLS model fitting, install Rust and run `python scripts/build_native.py` from the project folder. Neural model inference and rhythm/player fine-tuning use PyTorch.
+To build the optional Rust accelerator for sampling rules and GLS model fitting, install Rust and run `python scripts/build_native.py` from the project folder. Neural inference and map, rhythm, and player fine-tuning use PyTorch.
 
 ## Web UI
 
@@ -77,9 +77,19 @@ The [upstream v1.5 model family](https://huggingface.co/cata121/bsgen-1.0) model
 
 Older map models are still in the menu under Expert.
 
-## Fine-tune the v1.5 rhythm and replay models
+## Fine-tune the v1.5 map, rhythm, and replay models
 
 The trainer downloads the starting weights from the [v1.5 Hugging Face branch](https://huggingface.co/cata121/bsgen-1.0/tree/v1.5). It scores the starting model and each epoch on held-out data, then saves the weights and JSON sidecar for the best epoch if its validation loss improves. Use a fresh output directory for each run.
+
+For a local Standard-map manifest, `map` learns note placement, directions and supported objects from the chart, and `rhythm` learns its hit timing. The map trainer accepts blank star labels. The rhythm trainer needs a numerical star label. For automatic collection, both use the BeatSaver rating order and verified-uploader filters. Star labels in the generated manifest come from NebulaMapper's estimator.
+
+```powershell
+python scripts/train.py map --beatsaver-count 25 --precision fp16 --max-train-batches 50 --output out/tuned-map
+python scripts/train.py rhythm --beatsaver-count 25 --precision fp16 --max-train-batches 50 --output out/tuned-rhythm
+python scripts/generate.py --audio song.mp3 --stars 8 --ckpt out/tuned-map/map.safetensors
+```
+
+Use `--precision fp16` for a Tesla T4 and `--precision fp32 --device cpu` for a CPU run. Map and rhythm also support `--precision fp8` with a compatible PyTorch/TorchAO installation and NVIDIA CUDA compute capability 8.9 or newer. FP8 accelerates eligible feed-forward layers, with other operations using mixed precision and checkpoint weights kept in the usual format. See [TorchAO training documentation](https://docs.pytorch.org/ao/stable/workflows/training.html).
 
 For rhythm training, make a UTF-8 CSV of Standard map ZIPs with known star ratings. Keep every version and difficulty of a song in the same split. ZIP paths are relative to the CSV. An optional `style` column accepts `acc`, `tech`, `midspeed`, or `speed`.
 
@@ -101,7 +111,7 @@ python scripts/train.py player --data prepared-replays --output out/tuned-player
 python scripts/play.py --map song.zip --ckpt out/tuned-player/player.safetensors
 ```
 
-For the web UI, set the `NEBULAMAPPER_FINETUNED` environment variable to a directory containing either or both checkpoint pairs before launching. The app downloads the released version of any model absent from that directory unless a local default is already installed.
+For the web UI, set the `NEBULAMAPPER_FINETUNED` environment variable to a directory containing one or more map, rhythm, or player checkpoint pairs before launching. The app downloads the released version of any model absent from that directory unless a local default is already installed.
 
 ## Train GLS motion cues
 

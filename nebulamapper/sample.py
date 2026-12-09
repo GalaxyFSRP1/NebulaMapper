@@ -1530,7 +1530,7 @@ def read_checkpoint(path):
 STEP_BF16 = True
 
 
-def load_model(path, dev="cuda"):
+def load_model(path, dev="cuda", training=False):
     torch.backends.cuda.matmul.allow_tf32 = True
     ck = read_checkpoint(path)
     a = ck["args"]
@@ -1552,7 +1552,7 @@ def load_model(path, dev="cuda"):
     model.dot_low = ck.get("dot_low")
     model.swings = not a.get("no_swings", False)
     model = model.to(dev).eval()
-    if STEP_BF16 and str(dev).startswith("cuda"):
+    if STEP_BF16 and str(dev).startswith("cuda") and not training:
         model.half_steps()
     return model
 

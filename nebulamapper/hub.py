@@ -37,8 +37,12 @@ LOCAL_MAP = Path(__file__).resolve().parents[1] / "models" / "map.pt"
 
 
 def map_model(version=None):
-    if version in (None, NEWEST) and LOCAL_MAP.exists():
-        return LOCAL_MAP
+    if version in (None, NEWEST):
+        tuned = fine_tuned("map")
+        if tuned is not None:
+            return tuned
+        if LOCAL_MAP.exists():
+            return LOCAL_MAP
     return fetch("map.safetensors", "map.json", version=version or NEWEST)[0]
 
 
