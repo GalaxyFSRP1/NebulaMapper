@@ -1,6 +1,6 @@
 [project]
 name = "NebulaMapper"
-version = "1.5.3"
+dynamic = ["version"]
 description = "Beat Saber maps from any song"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
@@ -32,3 +32,6 @@ include-package-data = false
 
 [tool.setuptools.package-data]
 nebulamapper = ["assets/*.png", "_rules.abi3.so", "_rules.pyd"]
+
+[tool.setuptools.dynamic]
+version = {attr = "nebulamapper.__version__"}

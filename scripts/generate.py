@@ -147,7 +147,10 @@ def level_audio(path, audio_bytes, log=print, lead=0.0):
 
 
 def parser():
+    from nebulamapper import __version__
+
     ap = argparse.ArgumentParser()
+    ap.add_argument("--version", action="version", version=f"NebulaMapper {__version__}")
     ap.add_argument("--ckpt", help="map model checkpoint (default: the released model of --model, downloaded once)")
     ap.add_argument("--model", choices=hub.VERSIONS, default=hub.NEWEST, help="which release's map model")
     ap.add_argument("--map", help="take song + timing from this map zip")

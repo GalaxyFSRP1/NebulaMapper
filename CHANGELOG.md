@@ -1,24 +1,26 @@
 # Changelog
 
-**Unreleased**
+## 1.6.0 (2026-12-08)
 
-- Renamed the project, app, Colab notebook, map labels, and replay credits to NebulaMapper.
-- Improved Dragons 2.0 ring motion and added GLS presets, adjustable contrast and motion strength, spin timing, and per-track controls.
-- Added guide-based GLS fixture choreography for seven scenes, with paired movement, stationary reference lights, and layout-specific turn routing.
-- GLS follows audio builds and drops, varies motion patterns, and can make full turns on drops. The web app can download a lighting cue report for each show.
-- Added GLS motion-profile training from authored v3 and v4 maps, with validation on held-out songs.
-- Slower default lighting with shared accent timing, gradual fades, and a light pacing control.
-- Native GLS rotation and translation on supported axes, with varied phrase motion and optional Lattice and Pyro effects.
-- Added v4 export with separate gameplay, audio timing, and lightshow files.
-- GLS supports 25 environments, adjustable intensity, and Balanced, Soft, Pulse, and Sweep lighting styles.
-- Generated maps include a downloadable mapping review, with an optional candidate preference for fewer flagged patterns. Generation also removes ultra-short walls and chains that extend past the chart ending.
-- V1.5 lightshows can add bass and treble accents. The web app offers audio response, palette, and lightshow engine controls.
-- Colab installs from the GalaxyFSRP1 fork. V1.5 uses FP16 inference on GPUs such as the T4.
-- Redirected Windows CLI output handles star ratings even when the active encoding cannot display the star character.
-- The web UI adds difficulty presets, quick generation, a results panel with seed reuse, and a shortcut from a generated map to the replay tab.
-- The Stop button cancels generation for the current browser session.
-- The web generator accepts 16★ targets with the v1.5 map model.
-- Fine-tune the v1.5 rhythm and replay models with held-out validation and use the resulting checkpoints in the web app.
+### Map generation and export
+
+- Added native v4 packages with separate gameplay, timing, and lightshow files. BeatSaver preflight checks the required v4 lightshow collections.
+- Added Layered and Sidestep walls, difficulty review reports, an adjustable note-density target, and tighter grid timing.
+- Defaulted v1.5 map reaction time to 500 ms, with a 490–510 ms setting. Added an optional CPU tempo detector and improved motif reuse for returning phrases.
+- Added a BeatSaver upload handoff with a map ZIP download and package checks.
+
+### Lighting and Studio
+
+- Added GLS support for 25 environments. Seven scenes have guide-based layouts, including Dragons 2.0 ring motion. Concert mode staggers fixture banks and coordinates movement and lighting with builds and drops.
+- Added lighting presets, accent timing, fixture sweep, contrast, intensity, color hold, motion strength, outro fade, full-turn timing, and individual motion tracks.
+- Rebuilt the web UI around a tabbed Map Studio and Replay Lab, with a live output summary, difficulty presets, cancellation, replay shortcuts, and seed reuse.
+- Added the Song Spectrum analyzer with beat overlays, zoom controls, and separate spectrum and energy views.
+
+### Training and installation
+
+- Added map and rhythm fine-tuning with optional collection from verified BeatSaver uploaders, held-out validation, and mixed precision including FP8 on supported hardware.
+- Added Rust GLS fitting and authored-motion training, alongside the optional Rust sampler. Retained replay training and checkpoint loading.
+- Renamed the project and exports to NebulaMapper, updated the Colab repository URL, and added the app version to the Studio and CLI.
 
 **1.5.3** (2026-11-21)
 - harder difficulties no longer come out at the same rating on songs that top out

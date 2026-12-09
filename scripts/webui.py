@@ -23,6 +23,7 @@ import gradio as gr
 from PIL import Image
 
 import generate
+from nebulamapper import __version__
 from nebulamapper import artwork, beatmap, export, hub, lightmodel, lights, lightseq, rhythm, tokens
 from nebulamapper.environments import GLS_GROUPS, GLS_SCENES
 from nebulamapper.gls_layouts import LAYOUTS
@@ -558,6 +559,16 @@ def beatsaver_preflight(path):
                 raise ValueError("Info.dat has a missing file reference.")
             if not archive.getinfo(beatmap._member(archive, name)).file_size:
                 raise ValueError(f"{name} is empty.")
+        if "difficultyBeatmaps" in raw:
+            tracks = ("colorBoostEvents", "colorBoostEventsData", "waypoints", "waypointsData")
+            for name in dict.fromkeys(d["lightshow_file"] for d in info.difficulties):
+                lightshow = beatmap._json(archive, name)
+                missing = [field for field in tracks if not isinstance(lightshow.get(field), list)]
+                keywords = lightshow.get("basicEventTypesWithKeywords")
+                if not isinstance(keywords, dict) or not isinstance(keywords.get("d"), list):
+                    missing.append("basicEventTypesWithKeywords")
+                if missing:
+                    raise ValueError(f"{name} is missing valid v4 collections ({', '.join(missing)}). Regenerate the map.")
         with archive.open(beatmap._member(archive, info.audio_file)) as audio:
             header = audio.read(64)
             if not header.startswith(b"OggS") or b"vorbis" not in header:
@@ -863,7 +874,8 @@ def build(ckpt, device):
     with gr.Blocks(title="NebulaMapper", analytics_enabled=False) as demo:
         gr.HTML('<header id="title"><div><h1>Nebula<span class="b">Mapper</span></h1>'
                 "<p>Generate Beat Saber charts and audio-reactive lightshows.</p></div>"
-                f'<nav aria-label="Project links"><a href="{GITHUB}">Source code</a>'
+                f'<nav aria-label="Project links"><a href="{GITHUB}/releases/tag/v{__version__}">v{__version__}</a>'
+                f'<a href="{GITHUB}">Source code</a>'
                 f'<a href="{GITHUB}/blob/main/LICENSE">License</a><a href="{DISCORD}">Discord</a></nav></header>')
         if str(device) == "cpu":
             gr.HTML(f'<div id="no-gpu">{NO_GPU}</div>')
