@@ -3,9 +3,11 @@
 import numpy as np
 
 
-def overview(path):
+def overview(path, start=0, window=0, view="all", show_beats=True):
     import librosa
     from matplotlib.figure import Figure
+    from matplotlib.colors import LinearSegmentedColormap
+    from matplotlib.ticker import FuncFormatter
 
     y, sr = librosa.load(path, sr=16000, mono=True)
     if len(y) < 256 or not np.any(y):
@@ -18,6 +20,10 @@ def overview(path):
     onset = librosa.onset.onset_strength(y=y, sr=sr, hop_length=hop)
     bpm, beat_frames = librosa.beat.beat_track(onset_envelope=onset, sr=sr, hop_length=hop)
     beats = librosa.frames_to_time(beat_frames, sr=sr, hop_length=hop)
+    duration = len(y) / sr
+    if not np.isfinite(start) or start < 0 or start >= duration:
+        raise ValueError(f"Choose a start time between 0 and {duration:.1f} seconds.")
+    stop = min(duration, start + window) if window else duration
 
     def band(data, low, high):
         return np.sqrt(np.mean(data[(freqs >= low) & (freqs < high)] ** 2, axis=0))
@@ -29,31 +35,54 @@ def overview(path):
         ("Vocal range · harmonic estimate", band(harmonic, 180, 3200), "#f6a7cb"),
         ("Attacks / beat strength", onset, "#8be2b8"),
     )
-    fig = Figure(figsize=(12, 7.2), facecolor="#101821", layout="constrained")
-    axes = fig.subplots(6, 1, sharex=True, gridspec_kw={"height_ratios": (2.8, 1, 1, 1, 1, 1)})
+    heights = ([3] if view != "energy" else []) + ([1] * len(lanes) if view != "spectrum" else [])
+    fig = Figure(figsize=(12, 3.1 if view == "spectrum" else (6.7 if view == "all" else 4.6)),
+                 facecolor="#0d1520", layout="constrained")
+    axes = fig.subplots(len(heights), 1, sharex=True, squeeze=False, gridspec_kw={"height_ratios": heights})[:, 0]
+    visible_beats = beats[(beats >= start) & (beats <= stop)]
     for ax in axes:
-        ax.set_facecolor("#162330")
-        ax.tick_params(colors="#b9c8d5", labelsize=8)
+        ax.set_facecolor("#141f2e")
+        ax.tick_params(colors="#b9c8d5", labelsize=9, length=0, pad=7)
+        ax.grid(axis="x", color="#a7c8dc", alpha=.11, linewidth=.6)
         for spine in ax.spines.values():
             spine.set_color("#304455")
-    stride = max(1, int(np.ceil(len(times) / 1400)))
-    magnitude = librosa.amplitude_to_db(spectrum[1:, ::stride], ref=np.max)
-    axes[0].pcolormesh(times[::stride], freqs[1:], magnitude, cmap="magma", vmin=-65, vmax=0, shading="auto",
-                       rasterized=True)
-    axes[0].set(yscale="log", ylim=(30, 8000))
-    axes[0].set_ylabel("Frequency (Hz)", color="#d7e4ed")
-    for ax, (label, values, color) in zip(axes[1:], lanes):
+    if view != "energy":
+        visible = np.flatnonzero((times >= start - hop / sr) & (times <= stop + hop / sr))
+        stride = max(1, int(np.ceil(len(visible) / 1400)))
+        frames = visible[::stride]
+        magnitude = librosa.amplitude_to_db(spectrum[1:, frames], ref=float(spectrum.max()))
+        palette = LinearSegmentedColormap.from_list("nebula", ("#121b2a", "#22546c", "#38ada9", "#f1d986"))
+        heat = axes[0].pcolormesh(times[frames], freqs[1:], magnitude, cmap=palette, vmin=-62, vmax=0,
+                                 shading="auto", rasterized=True)
+        axes[0].set(yscale="log", ylim=(30, 8000), yticks=[50, 100, 500, 1000, 5000])
+        axes[0].yaxis.set_major_formatter(FuncFormatter(lambda hz, _: f"{hz / 1000:g}k" if hz >= 1000 else f"{hz:g}"))
+        axes[0].set_ylabel("Hz", color="#d7e4ed")
+        axes[0].set_title("SPECTROGRAM", color="#f3f7fa", loc="left", fontsize=10, fontweight="bold")
+        if view == "spectrum":
+            legend = fig.colorbar(heat, ax=axes[0])
+            legend.set_label("Relative level (dB)", color="#d7e4ed")
+            legend.ax.tick_params(colors="#b9c8d5")
+    energy_axes = axes if view == "energy" else axes[1:]
+    for ax, (label, values, color) in zip(energy_axes, lanes):
         scale = max(float(np.percentile(values, 98)), 1e-9)
         x = times[:len(values)]
-        ax.fill_between(x, np.clip(values / scale, 0, 1.25), color=color, alpha=0.78)
-        ax.text(.012, .76, label, transform=ax.transAxes, color="#f3f7fa", fontsize=9,
-                bbox={"facecolor": "#101821", "edgecolor": "none", "alpha": .9, "pad": 2})
+        trace = np.clip(values / scale, 0, 1.25)
+        ax.fill_between(x, trace, color=color, alpha=.24)
+        ax.plot(x, trace, color=color, linewidth=.75)
+        ax.set_ylabel(label.partition(" · ")[0], color=color, rotation=0, ha="right", va="center", fontsize=9)
         ax.set(yticks=[], ylim=(0, 1.3))
-    axes[-1].vlines(beats, 0, 1.25, color="#f8fafc", linewidth=.6, alpha=.55)
-    axes[-1].set(xlim=(0, len(y) / sr))
-    axes[-1].set_xlabel("Time (seconds) · vertical marks are estimated beats", color="#d7e4ed")
+    if show_beats:
+        stride = max(1, int(np.ceil(len(visible_beats) / 180)))
+        for ax in axes:
+            ax.vlines(visible_beats[::stride], 0, 1, transform=ax.get_xaxis_transform(),
+                      color="#d9edff", linewidth=.55, alpha=.25)
+    axes[-1].set(xlim=(start, stop))
+    axes[-1].xaxis.set_major_formatter(FuncFormatter(lambda seconds, _: f"{int(seconds)//60}:{seconds % 60:04.1f}"))
+    axes[-1].set_xlabel("Song time · estimated beat grid" if show_beats else "Song time", color="#d7e4ed")
     tempo = float(np.asarray(bpm).reshape(-1)[0])
-    summary = f"{len(y) / sr:.1f} seconds · {len(beats)} estimated beats"
+    summary = f"**{duration:.1f} s track** · {len(beats)} estimated beats"
     if tempo > 0:
         summary += f" · {tempo:.1f} BPM estimated"
+    if start or window:
+        summary += f" · viewing {start:.1f}–{stop:.1f} s"
     return fig, summary

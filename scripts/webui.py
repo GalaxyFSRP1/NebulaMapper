@@ -680,7 +680,7 @@ def build(ckpt, device):
              lighting_engine, light_response, light_palette, light_style, mapping_review, gls_scene, gls_intensity,
              light_pacing, gls_motion, gls_spins, gls_layout, gls_contrast, gls_strength, gls_cooldown, gls_tracks,
              gls_color_hold, gls_source, note_style, note_candidates, music_fit, gls_outro_fade, motif_reuse,
-             fixture_sweep, off_grid, timing_style, gls_sync, wall_style, wall_rate, tempo_engine, density,
+             fixture_sweep, off_grid, timing_style, gls_sync, wall_style, wall_rate, tempo_engine, density, reaction_ms,
              request: gr.Request):
         if not song:
             raise gr.Error("Add a song first.")
@@ -732,6 +732,7 @@ def build(ckpt, device):
                 if not gls_spins:
                     argv.append("--no-gls-spins")
         if version == hub.NEWEST:
+            argv += ["--reaction-ms", str(int(reaction_ms))]
             target_density = number(density, "Target notes per second")
             if target_density is not None and target_density <= 0:
                 raise gr.Error("Target notes per second must be greater than zero.")
@@ -888,6 +889,13 @@ def build(ckpt, device):
                                 auto_cover = gr.State(None)
                             with gr.Tab("Analysis", id="analysis"):
                                 gr.Markdown("## Song spectrum")
+                                with gr.Row():
+                                    spectrum_view = gr.Dropdown([("Spectrum + energy", "all"), ("Spectrum", "spectrum"),
+                                                                 ("Energy lanes", "energy")], value="all", label="View")
+                                    spectrum_start = gr.Number(value=0, minimum=0, label="Start (seconds)")
+                                    spectrum_window = gr.Dropdown([("To end", 0), ("15 seconds", 15), ("30 seconds", 30),
+                                                                   ("60 seconds", 60)], value=0, label="Window")
+                                spectrum_beats = gr.Checkbox(True, label="Show estimated beat grid")
                                 analyze = gr.Button("Analyze track", variant="primary", interactive=False)
                                 analysis_summary = gr.Markdown()
                                 analysis_plot = gr.Plot(label="Song analysis", show_label=False, elem_id="song-analysis")
@@ -1012,6 +1020,8 @@ def build(ckpt, device):
                                 with gr.Row():
                                     njs = gr.Textbox(label="Note speed (NJS)", placeholder="auto")
                                     seed = gr.Textbox(label="Seed", placeholder="random")
+                                reaction_ms = gr.Slider(490, 510, value=500, step=1, label="Reaction time (ms)",
+                                                        info="Controls how early notes spawn in v1.5 maps.")
                                 with gr.Row():
                                     fmt = gr.Radio(["v2", "v3", "v4"], value="v3", label="Format",
                                                    info="GLS and chains require v3 or v4. V4 stores lightshows separately.")
@@ -1129,16 +1139,17 @@ def build(ckpt, device):
         for ev in (youtube_go.click, youtube_link.submit):
             ev(from_youtube, youtube_link, song, concurrency_limit=1)
         song.change(song_names, [song, version], [names, title, artist, cover, auto_cover, diff, song_stars])
-        def analyze_song(path):
+        def analyze_song(path, start, window, view, show_beats):
             from nebulamapper.song_analysis import overview
             if not path:
                 raise gr.Error("Add a song in the Track tab first.")
             try:
-                return overview(path)
+                return overview(path, start or 0, window, view, show_beats)
             except (OSError, ValueError) as error:
                 raise gr.Error(str(error)) from error
 
-        analysis_event = analyze.click(analyze_song, song, [analysis_plot, analysis_summary], api_visibility="private")
+        analysis_event = analyze.click(analyze_song, [song, spectrum_start, spectrum_window, spectrum_view, spectrum_beats],
+                                       [analysis_plot, analysis_summary], api_visibility="private")
         song.change(lambda path: (gr.update(interactive=bool(path)), None, ""), song,
                     [analyze, analysis_plot, analysis_summary], queue=False, cancels=[analysis_event])
         for box in (title, artist):
@@ -1156,7 +1167,7 @@ def build(ckpt, device):
                         lighting_engine, light_response, light_palette, light_style, mapping_review, gls_scene, gls_intensity,
                         light_pacing, gls_motion, gls_spins, gls_layout, gls_contrast, gls_strength, gls_cooldown, gls_tracks,
                         gls_color_hold, gls_source, note_style, note_candidates, music_fit, gls_outro_fade, motif_reuse,
-                        fixture_sweep, off_grid, timing_style, gls_sync, wall_style, wall_rate, tempo_engine, density],
+                        fixture_sweep, off_grid, timing_style, gls_sync, wall_style, wall_rate, tempo_engine, density, reaction_ms],
                  [out, status, stop, last_map, result_actions], js=SCROLL)
         summary_inputs = [mode, diff, count, *stars, extras, lighting_engine, gls_scene, gls_motion, fmt, version]
         gr.on([demo.load, *(component.change for component in summary_inputs)],
@@ -1169,6 +1180,7 @@ def build(ckpt, device):
                           last_map, [map_zip, tabs], queue=False)
         version.change(lambda v: gr.update(visible=v.split()[0] == hub.NEWEST), version, rhythm)
         version.change(lambda v: gr.update(visible=v.split()[0] == hub.NEWEST), version, quick)
+        version.change(lambda v: gr.update(visible=v.split()[0] == hub.NEWEST), version, reaction_ms)
         version.change(lambda v: gr.update(visible=v.split()[0] == hub.NEWEST), version, note_sampling)
         gr.on([extras.change, version.change],
               lambda parts, v: gr.update(visible="Walls" in parts and v.split()[0] == hub.NEWEST),

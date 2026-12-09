@@ -187,6 +187,8 @@ def parser():
                     help="keep a part that sounds like an earlier one to that part's off-beat family, straight or triplet, as human mappers do (0: off)")
     ap.add_argument("--njs", type=float, nargs="+",
                     help="note speed, one for every difficulty or one per difficulty (default: the usual one for its stars)")
+    ap.add_argument("--reaction-ms", type=int, choices=range(490, 511), default=500, metavar="490–510",
+                    help="target jump reaction time in milliseconds for v1.5 maps (default: 500)")
     ap.add_argument("--max-loop", type=float, default=sample.MAX_LOOP,
                     help="beats a pattern may repeat back to back before its continuation is penalized; 0: off")
     ap.add_argument("--dry", type=float, default=1.0,
@@ -746,14 +748,15 @@ def make_map(args, model=None, log=print, progress=None, player=None, lighter=No
         lv["obstacle_repairs"] = {"conflicting_bombs_removed": bomb_count - len(bombs),
                                   "conflicting_walls_removed": wall_count - len(walls)}
         lv["wall_style"] = "off" if args.no_walls else wall_style
+        lv["jump_offset"] = export.spawn_offset(star, speed, bpm, args.reaction_ms)
         if args.mapping_review == "prefer-clean":
             lv["review"] = review(lv)
             lv["review_penalty"] = 4 * checks.review_penalty(lv["review"], name)
         return lv
 
     def review(lv):
-        jump_offset = export.spawn_offset(lv["stars"], lv["njs"], bpm) if lv["stars"] else 0
-        report = checks.generated_review(lv, tempo, bpm, jump_offset)
+        report = checks.generated_review(lv, tempo, bpm, lv["jump_offset"])
+        report["reaction_time_ms"] = round(report["rt"] * 1000, 2)
         report["walls"] = {
             "style": lv["wall_style"], "count": len(lv["walls"]),
             "geometry_variants": len({(w["layer"], w["width"], w["height"]) for w in lv["walls"]}),
