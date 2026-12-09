@@ -17,7 +17,7 @@ pip install -e .
 python scripts/webui.py
 ```
 
-To build the optional native sampler, install Rust and run `python scripts/build_native.py` from the project folder.
+To build the optional Rust accelerator for sampling rules and GLS model fitting, install Rust and run `python scripts/build_native.py` from the project folder. Neural model inference and rhythm/player fine-tuning use PyTorch.
 
 ## Web UI
 
@@ -104,6 +104,16 @@ python scripts/play.py --map song.zip --ckpt out/tuned-player/player.safetensors
 For the web UI, set the `NEBULAMAPPER_FINETUNED` environment variable to a directory containing either or both checkpoint pairs before launching. The app downloads the released version of any model absent from that directory unless a local default is already installed.
 
 ## Train GLS motion cues
+
+To collect a local dataset from verified BeatSaver uploaders and fit GLS in Rust, run this from PowerShell or Command Prompt after building the native extension:
+
+```powershell
+python scripts/train.py gls --beatsaver-count 25 --search-pages 80 --backend rust --output out/gls-verified
+```
+
+The collector visits maps in BeatSaver rating order, skips auto-mapped uploads, and selects one Standard difficulty with supported motion per song. The requested count is accepted ZIPs. Cached downloads and their source/mapper manifest go in `out/beatsaver-training` by default. The export is still gated on held-out loss. Keep the downloaded ZIPs local.
+
+For audio mapping, **Export → Tempo detection** offers the timing model, automatic CPU fallback, and a CPU pulse detector for a constant beat grid (`--tempo-engine pulse`). A manual BPM and first-beat offset override detection.
 
 Use authored Standard maps with native GLS motion in v3 or v4 ZIPs. The trainer learns when fixtures rotate, translate, or make full turns from the song audio. Keep all versions and difficulties of a song in the same split, and include songs with turns if you want the profile to learn that cue. ZIP paths are relative to the CSV.
 

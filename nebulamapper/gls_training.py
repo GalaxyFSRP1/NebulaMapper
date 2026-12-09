@@ -34,40 +34,48 @@ def _motion_events(chart):
                     previous = at
 
 
+def authored_motion(archive, meta):
+    raw = beatmap._json(archive, "Info.dat")
+    env = raw.get("_environmentName")
+    index = meta.get("environment_index", -1)
+    if raw.get("environmentNames") and index >= 0:
+        env = raw["environmentNames"][index]
+    elif raw.get("_environmentNames") and index >= 0:
+        env = raw["_environmentNames"][index]
+    if env not in GLS_MOTION_GROUPS:
+        return []
+    chart = beatmap._json(archive, meta.get("lightshow_file") or meta["filename"])
+    caps = {group: (rotation, translation) for group, rotation, translation in GLS_MOTION_GROUPS[env]}
+    return [(beat, category) for beat, group, axis, category in _motion_events(chart)
+            if group in caps and 0 <= axis < 3 and caps[group][int(category == 1)] & (1 << axis)]
+
+
 def load_example(path, name):
     with beatmap.open_map(path) as archive:
         info = beatmap.read_info(archive)
         diff = beatmap.read_difficulty(archive, info, "Standard", name)
         meta = next(d for d in info.difficulties if d["characteristic"].lower() == "standard"
                     and d["difficulty"].lower() == name.lower())
-        raw = beatmap._json(archive, "Info.dat")
-        if meta.get("lightshow_file"):
-            env = raw["environmentNames"][meta.get("environment_index", 0)]
-        else:
-            env = raw.get("_environmentName")
-            if raw.get("_environmentNames") and meta.get("environment_index", -1) >= 0:
-                env = raw["_environmentNames"][meta["environment_index"]]
-        chart = beatmap._json(archive, meta.get("lightshow_file") or meta["filename"])
+        events = authored_motion(archive, meta)
         y, rate = beatmap.read_audio(archive, info)
-    if env not in GLS_MOTION_GROUPS or not len(y):
-        raise ValueError(f"{path}: expected a GLS environment and readable audio")
+    if not events or not len(y):
+        raise ValueError(f"{path}: expected supported GLS movement and readable audio")
     mel, fps = sample.song_mel(y, rate)
     times, features = gls_audio.motion_features(mel, fps, len(y) / rate)
     labels = np.zeros((len(times), len(gls_audio.TARGETS)))
-    caps = {group: (rotation, translation) for group, rotation, translation in GLS_MOTION_GROUPS[env]}
-    for beat, group, axis, category in _motion_events(chart):
-        masks = caps.get(group)
-        if masks and 0 <= axis < 3 and masks[int(category == 1)] & (1 << axis):
-            t = float(diff.tempo.to_seconds(beat)) + info.song_offset
-            i = round(t / gls_audio.STEP)
-            if 0 <= i < len(labels):
-                labels[i, category] = 1
+    for beat, category in events:
+        i = round((float(diff.tempo.to_seconds(beat)) + info.song_offset) / gls_audio.STEP)
+        if 0 <= i < len(labels):
+            labels[i, category] = 1
     if not labels.any():
         raise ValueError(f"{path}: no supported GLS movement events in {name}")
     return features, labels, hashlib.sha256(y.tobytes()).digest()
 
 
-def fit(manifest, output):
+def fit(manifest, output, backend="auto"):
+    native_fit = getattr(sample.NATIVE, "fit_gls", None)
+    if backend == "rust" and native_fit is None:
+        raise ValueError("Build the Rust extension with python scripts/build_native.py first")
     splits = {"train": [], "val": []}
     identities = {}
     with manifest.open(encoding="utf-8-sig", newline="") as source:
@@ -90,9 +98,14 @@ def fit(manifest, output):
     vx, vy = (np.concatenate(items) for items in zip(*splits["val"]))
     mean, scale = x.mean(0), np.maximum(x.std(0), 1.0)
     design = np.column_stack((np.ones(len(x)), (x - mean) / scale))
-    regularizer = np.eye(design.shape[1]) * len(x) * 0.01
-    regularizer[0, 0] = 0
-    weights = np.linalg.solve(design.T @ design + regularizer, design.T @ y)
+    if native_fit is not None and backend != "numpy":
+        weights = np.asarray(native_fit(design, y))
+        print("GLS fitting backend: Rust")
+    else:
+        regularizer = np.eye(design.shape[1]) * len(x) * 0.01
+        regularizer[0, 0] = 0
+        weights = np.linalg.solve(design.T @ design + regularizer, design.T @ y)
+        print("GLS fitting backend: NumPy")
     prior = y.mean(0)
     profile = {"version": gls_audio.VERSION, "targets": gls_audio.TARGETS, "mean": mean.tolist(),
                "scale": scale.tolist(), "weights": weights.tolist(), "prior": prior.tolist()}

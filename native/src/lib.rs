@@ -1,7 +1,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use numpy::{PyArray1, PyReadonlyArray1, PyReadwriteArray2, PyUntypedArrayMethods};
+use numpy::{PyArray1, PyReadonlyArray1, PyReadonlyArray2, PyReadwriteArray2, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -1884,6 +1884,58 @@ fn finish(py: Python<'_>, step: &Step, mut lg: PyReadwriteArray2<'_, f32>, temp:
     })
 }
 
+#[pyfunction]
+fn fit_gls(design: PyReadonlyArray2<'_, f64>, labels: PyReadonlyArray2<'_, f64>) -> PyResult<Vec<Vec<f64>>> {
+    let x = design.as_array();
+    let y = labels.as_array();
+    let (rows, cols) = x.dim();
+    let (label_rows, targets) = y.dim();
+    if rows == 0 || rows != label_rows || cols == 0 || targets == 0 {
+        return Err(PyValueError::new_err("Invalid GLS training matrix dimensions"));
+    }
+    let mut gram = vec![vec![0.0; cols]; cols];
+    let mut weights = vec![vec![0.0; targets]; cols];
+    for (features, labels) in x.outer_iter().zip(y.outer_iter()) {
+        for i in 0..cols {
+            for j in 0..=i {
+                gram[i][j] += features[i] * features[j];
+            }
+            for target in 0..targets {
+                weights[i][target] += features[i] * labels[target];
+            }
+        }
+    }
+    for i in 1..cols {
+        gram[i][i] += rows as f64 * 0.01;
+    }
+    // Cholesky factorization of the regularized normal equations.
+    for i in 0..cols {
+        for j in 0..=i {
+            let sum: f64 = (0..j).map(|k| gram[i][k] * gram[j][k]).sum();
+            let value = gram[i][j] - sum;
+            if i == j {
+                if !value.is_finite() || value <= 0.0 {
+                    return Err(PyValueError::new_err("GLS training matrix is not positive definite"));
+                }
+                gram[i][j] = value.sqrt();
+            } else {
+                gram[i][j] = value / gram[j][j];
+            }
+        }
+    }
+    for target in 0..targets {
+        for i in 0..cols {
+            let sum: f64 = (0..i).map(|j| gram[i][j] * weights[j][target]).sum();
+            weights[i][target] = (weights[i][target] - sum) / gram[i][i];
+        }
+        for i in (0..cols).rev() {
+            let sum: f64 = (i + 1..cols).map(|j| gram[j][i] * weights[j][target]).sum();
+            weights[i][target] = (weights[i][target] - sum) / gram[i][i];
+        }
+    }
+    Ok(weights)
+}
+
 #[pymodule]
 fn _rules(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<NativeConsts>()?;
@@ -1892,5 +1944,6 @@ fn _rules(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(prep, m)?)?;
     m.add_function(wrap_pyfunction!(adjust, m)?)?;
     m.add_function(wrap_pyfunction!(finish, m)?)?;
+    m.add_function(wrap_pyfunction!(fit_gls, m)?)?;
     Ok(())
 }

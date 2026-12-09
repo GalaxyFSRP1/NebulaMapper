@@ -161,6 +161,8 @@ def parser():
     ap.add_argument("--artist", help="song artist for artwork lookup (default: audio tags or filename)")
     ap.add_argument("--cover", help="cover image to use instead of an automatic lookup")
     ap.add_argument("--bpm", type=float, help="default: detected from the audio")
+    ap.add_argument("--tempo-engine", choices=("auto", "model", "pulse"), default="auto",
+                    help="auto uses the tempo model with CPU onset fallback; pulse estimates a constant grid")
     ap.add_argument("--offset-ms", type=float, help="song time of the first beat (with --bpm; default: found in the audio)")
     ap.add_argument("--no-follow", action="store_true", help="one tempo per section, also where the song floats around it")
     ap.add_argument("--stars", type=float, nargs="+",
@@ -517,26 +519,40 @@ def make_map(args, model=None, log=print, progress=None, player=None, lighter=No
         tempo = None
         if not bpm or args.offset_ms is None:
             logmel, fps = sample.song_mel(y, sr)
-            root = hub.timing_model()
-            if bpm:
-                bpm, first = timing.detect(logmel, fps, root, args.device, bpm=bpm)
-                log(f"timing: {bpm:.3f} BPM (given), first beat at {first * 1000:.0f} ms")
-            else:
-                tempo, offset, secs, warp = timing.detect_tempo(logmel, fps, root, args.device, follow_song=True)
-                if args.no_follow:
-                    warp = None
-                    tempo, offset = timing.tempo_map(secs)
-                want = octave_want(args)
-                secs, changed = timing.choose_octave(secs, want)
-                if changed:
-                    tempo, offset = timing.tempo_map(secs, warp)
-                    log(f"timing: {want} count for the {style_name(args) or 'stars asked'}: "
-                        + ", ".join(f"{a:.3f} -> {b:.3f} BPM" for _, a, b in changed))
-                bpm = secs[0][1]
-                log("timing: " + ", then ".join(f"{b:.3f} BPM" + (f" from {s:.1f} s" if s else "")
-                                                for s, b, _ in secs) + f", first beat at {secs[0][2] * 1000:.0f} ms")
-                if warp:
-                    log(f"timing: the grid follows the song ({len(tempo.bpms) - 1} small tempo steps)")
+            if args.tempo_engine != "pulse":
+                try:
+                    root = hub.timing_model()
+                    if bpm:
+                        bpm, first = timing.detect(logmel, fps, root, args.device, bpm=bpm)
+                        log(f"timing: {bpm:.3f} BPM (given), first beat at {first * 1000:.0f} ms")
+                    else:
+                        tempo, offset, secs, warp = timing.detect_tempo(logmel, fps, root, args.device, follow_song=True)
+                        if args.no_follow:
+                            warp = None
+                            tempo, offset = timing.tempo_map(secs)
+                        want = octave_want(args)
+                        secs, changed = timing.choose_octave(secs, want)
+                        if changed:
+                            tempo, offset = timing.tempo_map(secs, warp)
+                            log(f"timing: {want} count for the {style_name(args) or 'stars asked'}: "
+                                + ", ".join(f"{a:.3f} -> {b:.3f} BPM" for _, a, b in changed))
+                        bpm = secs[0][1]
+                        log("timing: " + ", then ".join(f"{b:.3f} BPM" + (f" from {s:.1f} s" if s else "")
+                                                        for s, b, _ in secs) + f", first beat at {secs[0][2] * 1000:.0f} ms")
+                        if warp:
+                            log(f"timing: the grid follows the song ({len(tempo.bpms) - 1} small tempo steps)")
+                except (OSError, ValueError, RuntimeError) as error:
+                    if args.tempo_engine == "model":
+                        raise
+                    log(f"timing: model unavailable ({error}); trying the CPU pulse detector")
+                    tempo = None
+                else:
+                    if tempo is None:
+                        tempo = beatmap.TempoMap(bpm)
+                        offset = first * bpm / 60
+            if tempo is None:
+                bpm, first = timing.pulse_grid(logmel, fps, args.bpm)
+                log(f"timing: CPU pulse grid {bpm:.3f} BPM, beat phase {first * 1000:.0f} ms")
         if tempo is None:
             tempo = beatmap.TempoMap(bpm)
             offset = first * bpm / 60

@@ -13,6 +13,30 @@ def scale(logmel):
     return logmel.astype(np.float32) / 40.0 + 1.0
 
 
+def pulse_grid(logmel, fps, bpm=None):
+    """Estimate a constant tempo and phase from the onset envelope on CPU."""
+    import librosa
+
+    flux = librosa.onset.onset_strength(S=np.asarray(logmel, dtype=np.float32).T, center=False)
+    # The beat tracker only needs the ratio of sample rate to hop length.
+    estimate, frames = librosa.beat.beat_track(onset_envelope=flux, sr=round(fps * 512),
+                                               hop_length=512, bpm=bpm, trim=False)
+    fixed = bpm is not None
+    bpm = bpm or float(np.asarray(estimate).reshape(-1)[0])
+    if not np.isfinite(bpm) or bpm <= 0 or not len(frames):
+        raise ValueError("Could not find a reliable beat in the audio. Enter BPM and first beat manually.")
+    period = 60 / bpm
+    seconds = frames / fps
+    steps = np.r_[0, np.cumsum(np.maximum(1, np.rint(np.diff(seconds) / period)))]
+    if not fixed and len(steps) >= 4:
+        centered = steps - steps.mean()
+        fitted = float(np.dot(centered, seconds) / np.dot(centered, centered))
+        if abs(fitted - period) <= period * .04:
+            period = fitted
+            bpm = 60 / period
+    return bpm, float(np.median(seconds - steps * period) % period)
+
+
 class BeatNet(nn.Module):
     def __init__(self, n_mels=80, d=256, layers=4, heads=4, chunk=CHUNK, dropout=0.1):
         super().__init__()

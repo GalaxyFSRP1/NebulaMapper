@@ -128,6 +128,14 @@ CSS = f"""
 #title nav a:hover, #title nav a:focus-visible {{ background: #235452; }}
 #title nav a:focus-visible {{ outline: 2px solid #83e4ce; outline-offset: 2px; }}
 #song-analysis img {{ max-width: 100%; height: auto; }}
+.studio-guide {{ max-width: 1060px; margin: auto; padding: clamp(14px, 3vw, 32px); }}
+.studio-guide h2 {{ margin: 0 0 12px; font-size: clamp(24px, 3vw, 36px); }}
+.studio-guide h3 {{ margin: 0 0 7px; font-size: 16px; }}
+.studio-guide p {{ color: var(--body-text-color-subdued); line-height: 1.6; margin: 0; }}
+.studio-guide .guide-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+                              gap: 14px; margin: 20px 0 34px; }}
+.studio-guide article {{ border: 1px solid var(--block-border-color); border-top: 2px solid #74c9bb;
+                         background: var(--block-background-fill); border-radius: 12px; padding: 18px; }}
 .hint p {{ font-size: 13px; opacity: .65; margin: -4px 2px 4px; }}
 #no-gpu {{ color: {RED}; text-align: center; padding: 8px 0; }}
 #go, #play {{ background: #83e4ce; border: 1px solid #56b8a4; color: #092b28; font-weight: 800; }}
@@ -672,7 +680,7 @@ def build(ckpt, device):
              lighting_engine, light_response, light_palette, light_style, mapping_review, gls_scene, gls_intensity,
              light_pacing, gls_motion, gls_spins, gls_layout, gls_contrast, gls_strength, gls_cooldown, gls_tracks,
              gls_color_hold, gls_source, note_style, note_candidates, music_fit, gls_outro_fade, motif_reuse,
-             fixture_sweep, off_grid, timing_style, gls_sync, wall_style, wall_rate,
+             fixture_sweep, off_grid, timing_style, gls_sync, wall_style, wall_rate, tempo_engine, density,
              request: gr.Request):
         if not song:
             raise gr.Error("Add a song first.")
@@ -724,6 +732,12 @@ def build(ckpt, device):
                 if not gls_spins:
                     argv.append("--no-gls-spins")
         if version == hub.NEWEST:
+            target_density = number(density, "Target notes per second")
+            if target_density is not None and target_density <= 0:
+                raise gr.Error("Target notes per second must be greater than zero.")
+            if target_density is not None:
+                argv += ["--nps", str(target_density)]
+            argv += ["--tempo-engine", tempo_engine]
             argv += ["--mapping-review", mapping_review, "--note-style", note_style,
                      "--candidates", str(int(note_candidates)), "--copy", str(motif_reuse),
                      "--off-grid", str(off_grid), "--timing-style", timing_style]
@@ -910,6 +924,7 @@ def build(ckpt, device):
                                         timing_style = gr.Dropdown([("Adaptive", "adaptive"), ("Tight grid", "tight")],
                                                                   value="adaptive", label="Note timing",
                                                                   info="Tight uses the rhythm model and snaps nearby hits to eighth-beat subdivisions.")
+                                        density = gr.Textbox(label="Target notes per second", placeholder="Automatic")
                                         off_grid = gr.Slider(0, 5, value=0, step=0.5, label="Off-grid timing penalty",
                                                              info="Discourage off-grid hits, such as triplets, where the audio has no clear accent.")
                                     arcs = gr.Radio(AMOUNTS, value="Normal", label="Arcs")
@@ -991,6 +1006,9 @@ def build(ckpt, device):
                                 with gr.Row():
                                     bpm = gr.Textbox(label="Song BPM", placeholder="detected")
                                     first_ms = gr.Textbox(label="First beat (ms)", placeholder="detected")
+                                tempo_engine = gr.Dropdown([("Model with pulse fallback", "auto"), ("Timing model", "model"),
+                                                            ("CPU pulse", "pulse")], value="auto", label="Tempo detection",
+                                                           info="The CPU pulse detector estimates a constant grid. Manual BPM and first beat override detection.")
                                 with gr.Row():
                                     njs = gr.Textbox(label="Note speed (NJS)", placeholder="auto")
                                     seed = gr.Textbox(label="Seed", placeholder="random")
@@ -1016,6 +1034,22 @@ def build(ckpt, device):
                             beatsaver_status = gr.Markdown()
                             upload_zip = gr.DownloadButton("Download map ZIP", visible=False)
                             gr.Button("Open BeatSaver upload", link=BEATSAVER_UPLOAD)
+            with gr.Tab("Guide", id="guide"):
+                gr.HTML("""<section class="studio-guide">
+                  <h2>What you can make</h2>
+                  <div class="guide-grid">
+                    <article><h3>Start with audio</h3><p>Upload a song and inspect its spectrum, estimated beats and percussion in Analysis.</p></article>
+                    <article><h3>Set the challenge</h3><p>Build Standard charts from Easy to Expert+. Set stars, note density, jump speed and obstacle styles.</p></article>
+                    <article><h3>Shape returning phrases</h3><p>Motif reuse favors earlier note positions and cuts when a similar phrase returns. Flow and Variety change sampling behavior.</p></article>
+                    <article><h3>Direct the lightshow</h3><p>Choose a scene and GLS controls for accents, rotation, motion, fixture sweep and the ending fade.</p></article>
+                  </div>
+                  <h2>How a map is made</h2>
+                  <div class="guide-grid">
+                    <article><h3>Find the timing</h3><p>The timing model tracks tempo changes. A CPU pulse estimate can provide a constant grid when the model is unavailable.</p></article>
+                    <article><h3>Generate and review</h3><p>The sampler applies placement rules while generating notes. Mapping review measures timing, flow and obstacle issues.</p></article>
+                    <article><h3>Export and playtest</h3><p>Download v2, v3 or v4 packages, preview generated replays and open the BeatSaver upload form after review.</p></article>
+                  </div>
+                </section>""")
             with gr.Tab("Replay lab", id="replay"):
                 with gr.Row(elem_id="replay-workspace"):
                     with gr.Column(scale=2, elem_id="replay-controls"):
@@ -1122,7 +1156,7 @@ def build(ckpt, device):
                         lighting_engine, light_response, light_palette, light_style, mapping_review, gls_scene, gls_intensity,
                         light_pacing, gls_motion, gls_spins, gls_layout, gls_contrast, gls_strength, gls_cooldown, gls_tracks,
                         gls_color_hold, gls_source, note_style, note_candidates, music_fit, gls_outro_fade, motif_reuse,
-                        fixture_sweep, off_grid, timing_style, gls_sync, wall_style, wall_rate],
+                        fixture_sweep, off_grid, timing_style, gls_sync, wall_style, wall_rate, tempo_engine, density],
                  [out, status, stop, last_map, result_actions], js=SCROLL)
         summary_inputs = [mode, diff, count, *stars, extras, lighting_engine, gls_scene, gls_motion, fmt, version]
         gr.on([demo.load, *(component.change for component in summary_inputs)],

@@ -163,7 +163,12 @@ def train(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", choices=["rhythm", "player", "gls"])
-    parser.add_argument("--data", type=Path, required=True, help="rhythm/GLS CSV manifest or prepared replay directory")
+    data = parser.add_mutually_exclusive_group(required=True)
+    data.add_argument("--data", type=Path, help="rhythm/GLS CSV manifest or prepared replay directory")
+    data.add_argument("--beatsaver-count", type=int, help="collect this many verified-mapper GLS maps and train")
+    parser.add_argument("--dataset-dir", type=Path, default=Path("out/beatsaver-training"))
+    parser.add_argument("--search-pages", type=int, default=30)
+    parser.add_argument("--backend", choices=("auto", "rust", "numpy"), default="auto", help="GLS fitting backend")
     parser.add_argument("--output", type=Path, required=True, help="new directory for the best checkpoint")
     parser.add_argument("--checkpoint", type=Path, help="optional local starting weights, defaults to Hugging Face v1.5")
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
@@ -181,12 +186,21 @@ def main():
         parser.error("expected positive training settings and a supported window size")
     if args.output.exists():
         parser.error("--output must be a new directory")
+    if args.beatsaver_count is not None and (args.model != "gls" or args.beatsaver_count < 2 or args.search_pages < 1):
+        parser.error("--beatsaver-count requires GLS, at least two maps, and positive --search-pages")
+    if args.backend != "auto" and args.model != "gls":
+        parser.error("--backend applies to GLS training")
     try:
         if args.model == "gls":
             if args.checkpoint:
                 parser.error("GLS fits a new motion profile from the manifest")
             from nebulamapper.gls_training import fit
-            fit(args.data, args.output)
+            if args.backend == "rust" and not hasattr(sample.NATIVE, "fit_gls"):
+                parser.error("Build the Rust extension with python scripts/build_native.py first")
+            if args.beatsaver_count is not None:
+                from nebulamapper.training_dataset import collect
+                args.data = collect(args.dataset_dir, args.beatsaver_count, args.search_pages)
+            fit(args.data, args.output, args.backend)
         else:
             train(args)
     except (OSError, ValueError) as error:
