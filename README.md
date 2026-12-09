@@ -17,6 +17,12 @@ pip install -e .
 python scripts/webui.py
 ```
 
+### Windows launchers
+
+- Double-click `Run_NebulaMapper.bat` to start the Studio. In a terminal, `Run_NebulaMapper.bat --setup` installs dependencies into the selected Python environment, and `Run_NebulaMapper.bat --build-rust` builds the optional accelerator if Rust is installed.
+- Double-click `Train_NebulaMapper.bat` to choose a trainer, dataset, precision or backend, and output directory. It shows the command before starting. For scripting, pass trainer arguments after the batch file name.
+- Both launchers start from the project folder and use `.venv` when present. Otherwise they use `python` from PATH. Pass `--version` to either launcher to check the app version.
+
 To build the optional Rust accelerator for sampling rules and GLS model fitting, install Rust and run `python scripts/build_native.py` from the project folder. Neural inference and map, rhythm, and player fine-tuning use PyTorch.
 
 ## Web UI

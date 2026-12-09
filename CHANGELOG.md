@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.1 (2026-12-08)
+
+- Added Windows launchers for the Studio, dependency setup, optional Rust builds, and training.
+- Added a training menu for map, rhythm, GLS, and replay models. Choose local data or verified BeatSaver maps where supported, preview the command, and enter output and training options.
+- Added `--version` to both Windows launchers.
+
 ## 1.6.0 (2026-12-08)
 
 ### Map generation and export

@@ -1229,6 +1229,7 @@ def build(ckpt, device):
 def main():
     import torch
     ap = argparse.ArgumentParser()
+    ap.add_argument("--version", action="version", version=f"NebulaMapper {__version__}")
     ap.add_argument("--ckpt", help="map model checkpoint (default: the released model, downloaded once)")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--port", type=int, default=7860)

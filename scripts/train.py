@@ -19,6 +19,7 @@ from torch.utils.data import DataLoader
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from nebulamapper import beatmap, botplay, data, hub, labeler, pattern, player, rhythm, sample, tokens
+from nebulamapper import __version__
 
 REVISION = "v1.5"
 
@@ -309,6 +310,7 @@ def train(args, enable_fp8):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", action="version", version=f"NebulaMapper {__version__}")
     parser.add_argument("model", choices=["map", "rhythm", "player", "gls"])
     data = parser.add_mutually_exclusive_group(required=True)
     data.add_argument("--data", type=Path, help="map/rhythm/GLS CSV manifest or prepared replay directory")
